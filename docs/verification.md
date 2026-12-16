@@ -146,3 +146,11 @@ Reviewed the Overview actions and preview in English and Hungarian, light and
 dark, at mobile, tablet and desktop widths. Geometry checks ran at 320, 390,
 768, 1440 and 1920 pixels. The production image build and parent localization
 checks passed. No live deployment was tested.
+
+## Administrator badge, 2026-12-16
+
+Signed Chromium fixtures checked the green badge immediately after the username
+link and verified their vertical centerlines in English and Hungarian, both
+themes, at 320, 390, 768, 1440 and 1920 pixels. Inspected header screenshots
+at mobile, tablet and desktop widths. Build, vet, tests, race tests, localization
+and the runtime image build passed with a disposable PostgreSQL test database.

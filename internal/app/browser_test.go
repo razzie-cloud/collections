@@ -64,6 +64,7 @@ func TestBrowserCollections(t *testing.T) {
 					}
 				}
 				signer := newTestSigner(t, testOrigin)
+				signer.admin = true
 				handler, e := New(config.Config{Origin: testOrigin, LandingOrigin: "https://home.example"}, s, signer.verifier, health.New())
 				if e != nil {
 					t.Fatal(e)
@@ -102,6 +103,10 @@ func TestBrowserCollections(t *testing.T) {
 					b.Navigate(testOrigin + "/collections")
 					run(`await wait(()=>document.body.dataset.ready==='true');
                       const rect=s=>el(s).getBoundingClientRect();
+                      const account=el('.identity-copy > .account-link').getBoundingClientRect();
+                      const badge=el('.identity-copy > .badge.green').getBoundingClientRect();
+                      assert(badge.left>account.right&&badge.right<=innerWidth,'badge beside username');
+                      assert(Math.abs(account.y+account.height/2-badge.y-badge.height/2)<1,'badge centerline');
                       const layout=rect('.app-layout'), header=rect('.topbar'), sidebar=rect('.sidebar');
                       assert(layout.left===header.left&&layout.right===header.right&&layout.width===Math.min(innerWidth,1680),'shared frame');
                       assert(header.height===78&&header.bottom===sidebar.top,'header alignment');

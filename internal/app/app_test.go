@@ -23,6 +23,7 @@ const testOrigin = "https://collections.example"
 const testIssuer = "https://auth.example"
 
 type testSigner struct {
+	admin    bool
 	key      paseto.V4AsymmetricSecretKey
 	id       string
 	now      time.Time
@@ -63,7 +64,7 @@ func (s testSigner) sign(r *http.Request, audience string, owner uuid.UUID) {
 	token.SetString("name", "Alice")
 	token.SetString("method", r.Method)
 	token.SetString("uri", r.URL.RequestURI())
-	_ = token.Set("admin", false)
+	_ = token.Set("admin", s.admin)
 	token.SetFooter([]byte(s.id))
 	r.Header.Set(gatewayidentity.Header, token.V4Sign(s.key, nil))
 	r.Header.Set("X-Auth-Request-User", owner.String())
