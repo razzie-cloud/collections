@@ -1,0 +1,148 @@
+# Verification — 2026-12-16
+
+The MVP is implemented locally. No remote, component commit, parent gitlink,
+release or image publication was created. The new remote is unverified.
+See the parent's `docs/collections-release.md` for the concrete publication handoff.
+
+## Passed
+
+- Go format, build and vet for Collections; full ordinary and race suites with a
+  disposable PostgreSQL 17 container published only on loopback. Tests isolate
+  schemas; replica races use independent connection pools against the same schema.
+- Signed identity boundaries, private probes, spoofed identity, Origin/body bounds,
+  English/Hungarian production HTML and HTMX fragments. Foreign valid IDs return
+  404 for regular users and signed admins, including record writes and exports.
+- Immutable schemas/composite ownership FKs, typed validation, duplicate/nested
+  JSON keys, required/null/unknown values, decimal precision and JSON exponent
+  expansion. Lossless JSON and exact structured JSON browser editing are covered.
+- Identical create/import retries, changed-key conflicts, deleted create receipts,
+  row/owner quotas, racing edits/deletion, racing schema apply/edit and concurrent
+  owner quotas across collections. Injected backfill failure rolls back the new
+  schema, changed values and revisions. View dependencies and in-use enum choices
+  prevent incompatible edits. Stale destructive previews are rejected.
+- Numeric/date filters and ordering, literal wildcard escaping, selected columns,
+  missing/null pagination with ties and query-bound cursors. A 115-row fixture
+  crosses multiple pages in both sort directions without duplication or omission.
+- CSV empty/unset/null/escaped backslash and structured values, enum labels,
+  malformed row locations, mapping, JSON envelope import and exact JSON transfer.
+  Imports reject invalid rows atomically. Oversized files/row counts are bounded.
+  Spreadsheet-safe CSV protects formula-like text and headers.
+- Whole-database pg_dump/psql restore into a new disposable database, preserving
+  collections, record values/revisions and views; Goose accepts the restored state.
+  The source and restored databases are separately created and removed by the test.
+- Headless Brave/Chromium production handlers/CSP in English/Hungarian, light/dark
+  and 390/768/1440 widths. Geometry checks cover page/editor bounds, toolbar/control
+  heights, shared query-control edges, the search button and account icon/text.
+  Representative screenshots were visually inspected in all viewport categories.
+- Browser entry from an empty collection through field creation and decimal record
+  saving; CSV preview/append; below-80 filtering, typed sorting and saved views;
+  schema rename preserving saved references; record conflict/draft/reload/save;
+  keyboard row opening; stable header/sidebar swaps; direct loads and fresh native
+  Back/Forward restoration. Canceled UI/history navigation retains an editor draft.
+  Browser/CSP errors are checked throughout.
+- Collections production distroless image (UID 10001) and Air development image
+  builds on the verified local Docker daemon. Local builds used
+  `razcloud-collections:validation` and `razcloud-collections:dev`.
+- Parent `make test-localization`; local-up first-run/repeat/missing-component
+  fixtures; real broker development-token generation/permissions/repeat fixtures;
+  atomic image-tag-selection fixtures; Compose/default/storage-demo/legacy config.
+- Landing build/vet/race tests with its new localized configured card. A temporary
+  production-template fixture checked public/Home pages in both languages/themes
+  at 390/768/1440, including card bounds, icon/text alignment and screenshots.
+  Temporary fixture source was removed after acceptance.
+- Infra helper suite, including fake-Docker token ownership, authenticated
+  discovery, UID 10001 mounts and two-replica readiness. Shell syntax and rendered
+  Swarm `make config` validation used `.env.example`, explicit validation image
+  tags and the default local context. No operator environment was overwritten.
+- Parent/Landing/infra whitespace checks. The independent app's source is
+  intentionally untracked in the parent and remains in its own local repository.
+
+## Cap measurement
+
+The ordinary store suite inserts 10,000 representative records, collects table
+statistics, tests write admission at the row cap and measures a numeric range plus
+sort/page. On this workstation the final request took about 8.3 ms. PostgreSQL's
+EXPLAIN ANALYZE used a sequential scan (8,000 matches/2,000 removed), a top-N
+heapsort with 30 KiB and about 4.8 ms execution. No GIN or typed projection index
+was justified by this fixture. This small-record local result does not establish
+all-schema or production performance. Inputs/row counts/rewrites are bounded and
+exports stream; no separate peak-memory stress benchmark was claimed.
+
+## Artifacts and reproduction
+
+Set `SCREENSHOT_DIR` to retain browser screenshots for layout review.
+
+Use a disposable loopback TEST_DATABASE_URL and CHROMIUM_EXECUTABLE_PATH:
+
+```sh
+go build ./...
+go vet ./...
+go test ./...
+go test -race ./...
+```
+
+The optional restore check additionally needs TEST_POSTGRES_CONTAINER named
+`collections-verification-...`, belonging to that disposable endpoint, and the local
+Docker client. It creates new source/restore databases, never overwrites an
+existing database and requires database-creation permission in the fixture.
+The verification PostgreSQL container used here was removed after the checks.
+
+## Still pending
+
+Publish/register the new independent repository and published images before
+publishing parent pins or deployment configuration. A fresh parent clone cannot
+initialize Collections before that handoff; local-up reports this before containers
+start. Full Gateway sign-in/callback/sign-out and Caddy route acceptance
+were not run against an operational stack. No Swarm rollout, DNS/TLS acceptance,
+production load claim or external API acceptance is implied. The parent Caddy
+runtime regression fixture now includes the new hostname for its next authorized
+full-stack run. Charts, relationships, calculations and integrations remain deferred.
+
+## Collections layout review, 2026-12-16
+
+The production templates now use the Files and Notes header, frame dimensions,
+sidebar spacing and workspace padding. Browser tests check the frame and heading
+edges, query controls, icons, collection cards, table bounds and schema backfill
+controls. Wide record tables scroll within the workspace.
+
+Reviewed screenshots from the production handlers in Brave at 320, 390, 768,
+1440 and 1920 pixels in English and Hungarian with both color schemes.
+The collection list, table, record and schema screenshots and desktop transfer
+dialogs are in `/tmp/collections-layout/` on the test machine. Set SCREENSHOT_DIR
+to retain a fresh set. The test uses signed fixture requests and PostgreSQL 17.
+
+Build, vet, ordinary and race suites, the separate database restore check,
+production Docker build and parent localization checks passed. Live sign-in
+and deployment remain outside this review.
+
+## First field type selection, 2026-12-16
+
+The create dialog offers all seven types on the first field. Browser tests
+created a collection with a Boolean first field, saved a record with date and
+decimal values, and checked that saved field types stay locked in the schema editor.
+Reviewed creation screenshots and control alignment in English and Hungarian,
+light and dark, at 320, 390, 768, 1440 and 1920 pixels. Build, vet, ordinary and
+race suites with disposable PostgreSQL and Brave, the separate restore test,
+production image build and parent localization checks passed.
+
+## Collections rename, 2026-12-16
+
+The local Compose app started with its own PostgreSQL instance. The root
+returned HTTP 303 and both renamed static assets returned HTTP 200. Full
+interactive sign-in remains pending. Build, vet, database, restore, browser,
+race, localization, Landing and infra tests passed. Reviewed Overview and
+Landing cards in both languages and themes at mobile, tablet and desktop
+widths. Production images built locally. Swarm configuration passed with
+example settings and validation image tags. No rollout was performed.
+
+## Create from file, 2026-12-16
+
+Build, vet, ordinary and race suites passed with disposable PostgreSQL 17,
+including restore, retry receipt and partial quota rollback tests. Transfer
+tests cover CSV ordering and markers, mixed and sparse JSON, exact numbers,
+invalid inputs and fresh IDs for exported enums. Brave checked CSV preview,
+replacement of a malformed file and JSON creation through the signed fixture.
+Reviewed the Overview actions and preview in English and Hungarian, light and
+dark, at mobile, tablet and desktop widths. Geometry checks ran at 320, 390,
+768, 1440 and 1920 pixels. The production image build and parent localization
+checks passed. No live deployment was tested.
