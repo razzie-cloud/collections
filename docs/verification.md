@@ -154,3 +154,37 @@ link and verified their vertical centerlines in English and Hungarian, both
 themes, at 320, 390, 768, 1440 and 1920 pixels. Inspected header screenshots
 at mobile, tablet and desktop widths. Build, vet, tests, race tests, localization
 and the runtime image build passed with a disposable PostgreSQL test database.
+
+## Independent views, 2026-12-17
+
+Implemented the reviewed Joins and Columns editor, separate Views navigation,
+ordered headings, typed multi-source queries, source-record access and linked
+deletion blockers. Existing saved queries remain available. Migration 2 retains
+their identity and backfills restrictive source dependencies.
+
+Build, vet, ordinary and race suites passed using disposable PostgreSQL 17 and
+Brave. Parent make test-localization passed. The local production image built as
+razcloud-collections:views-validation. No image was published or rollout performed.
+
+New database tests exercise decimal joins across different numeric spellings,
+inner/left unmatched results, two-page tuple identities, foreign owner rejection,
+column headings, JSON export/import, primary/secondary deletion protection,
+join-key schema protection, compatible schema conflicts, excess join fanout and
+creation racing deletion. A populated version-1 schema upgrades with its record
+and saved view preserved. Whole-database backup/restore preserves independent
+definitions and restrictive dependencies as well as existing records and views.
+
+Production-handler browser fixtures passed in English/Hungarian, light/dark,
+at 320, 390, 768 and 1440 pixels. They cover direct view URLs, previews,
+inner/left switching, saving, typed filters/sort, column movement and alias
+persistence, new joined views, blocked deletion and a stable header across HTMX
+navigation. Existing collection/browser flows passed too. Screenshots in
+/tmp/collections-views were visually inspected across themes and viewport
+categories. The review corrected narrow Cancel controls, active navigation and
+mobile selectors. Tests check page bounds and browser exceptions. Live Gateway
+sign-in, physical touch devices and production load acceptance remain pending.
+
+The implementation bounds views to four distinct collections, 64 columns and
+10,000 joined rows before filtering. Query timeouts and 8 MiB buffered exports
+bound work. Pagination invalidates on source revisions. These are service limits,
+not production capacity measurements.

@@ -31,3 +31,7 @@ The parent release handoff explains the pending remote/submodule registration.
 
 See the [service reference](docs/reference.md), [contributor guide](AGENTS.md)
 and [verification record](docs/verification.md). Back up the entire database.
+
+Independent views combine up to four collections with left or inner joins, custom
+column order and headings. Referenced collections and fields are protected from
+deletion. See [the reference](docs/reference.md#independent-views).

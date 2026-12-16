@@ -57,6 +57,14 @@ func TestWholeDatabaseBackupRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	joined, e := s.WriteRelational(t.Context(), owner, "", store.ViewInput{
+		Name:       "Independent",
+		Definition: store.Definition{Primary: c.ID, Columns: []store.ViewColumn{{Field: c.ID + "." + fs[0].ID, Label: "Device"}}},
+		Schemas:    map[string]int64{c.ID: 1},
+	}, false)
+	if e != nil {
+		t.Fatal(e)
+	}
 	c = current(t, s, owner, c.ID)
 	dump := exec.CommandContext(t.Context(), "docker", "--context", "default", "exec", container, "pg_dump", "-U", u.User.Username(), "-d", strings.TrimPrefix(u.Path, "/"), "--no-owner", "--no-acl")
 	backup, e := dump.Output()
@@ -94,6 +102,16 @@ func TestWholeDatabaseBackupRestore(t *testing.T) {
 	actual, e := restored.Collection(t.Context(), owner, c.ID)
 	if e != nil || model.Digest(actual) != model.Digest(c) {
 		t.Fatal("collection/views not restored", e)
+	}
+	actualView, e := restored.RelationalView(t.Context(), owner, joined.ID)
+	if e != nil || model.Digest(actualView) != model.Digest(joined) {
+		t.Fatal("independent view not restored", e)
+	}
+	c = actual
+	revision := rev(c)
+	revision.Confirm = true
+	if _, e = restored.ChangeCollection(t.Context(), owner, c.ID, revision, "", true); e == nil {
+		t.Fatal("restored dependencies did not protect collection")
 	}
 	again, e := restored.Record(t.Context(), owner, c.ID, r.ID)
 	if e != nil || model.Digest(again) != model.Digest(r) {

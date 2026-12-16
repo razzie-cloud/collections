@@ -40,6 +40,10 @@
           {{end}}
         </ul>
       </nav>
+      <nav aria-label="{{.T "Views"}}"><p class="eyebrow">{{.T "Views"}}</p><ul>
+      {{range .Views}}<li><a href="/views/{{.ID}}" hx-get="/views/{{.ID}}" hx-target="#collections-app" hx-swap="outerHTML"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>{{.Name}}</span></a></li>{{end}}
+      <li><a href="/views/new" hx-get="/views/new" hx-target="#collections-app" hx-swap="outerHTML">{{.T "New view"}}</a></li>
+      </ul></nav>
     </aside>
     <main id="main" class="workspace" tabindex="-1">
       <div id="feedback" role="status" aria-live="polite"></div>

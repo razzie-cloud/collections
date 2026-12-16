@@ -66,7 +66,7 @@ func readCollection(ctx context.Context, q querier, owner uuid.UUID, id string, 
 	return c, e
 }
 func readViews(ctx context.Context, q querier, owner uuid.UUID, id string) ([]View, error) {
-	rows, e := q.QueryContext(ctx, `SELECT id,name,revision,schema_revision,definition FROM views WHERE owner=$1 AND collection_id=$2 ORDER BY name,id`, owner, id)
+	rows, e := q.QueryContext(ctx, `SELECT id,name,revision,schema_revision,definition FROM views WHERE owner=$1 AND collection_id=$2 AND joined IS NULL ORDER BY name,id`, owner, id)
 	if e != nil {
 		return nil, e
 	}
@@ -262,6 +262,13 @@ func (s *Store) ChangeCollection(ctx context.Context, owner uuid.UUID, id string
 		return c, model.ErrConflict
 	}
 	if remove {
+		deps, err := listRelational(ctx, tx, owner, id)
+		if err != nil {
+			return c, err
+		}
+		if len(deps) > 0 {
+			return c, &DependencyError{deps}
+		}
 		if !r.Confirm {
 			return c, model.ErrInvalid
 		}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"historyCacheSize":0,"allowScriptTags":false,"selfRequestsOnly":true}'>
+  <title>Collections · Razzie Cloud</title>
+  <link rel="icon" href="../../../internal/web/static/razzie-cloud-logo-favicon.png">
+  <link rel="stylesheet" href="../../../internal/web/static/pico.min.css">
+  <link rel="stylesheet" href="../../../internal/web/static/collections.css">
+  <link rel="stylesheet" href="../../../internal/web/static/account-header.css">
+  <link rel="stylesheet" href="../dark.css">
+  <link rel="stylesheet" href="../mockup.css">
+  <script defer src="../../../internal/web/static/htmx.min.js"></script>
+  <script defer src="../locale.js"></script>
+  <script defer src="../views.js"></script>
+</head>
+<body>
+  <a href="#main" class="skip"></a>
+  <div id="preview"></div>
+  <header class="topbar">
+    <div class="brand-group">
+      <a class="brand" href="#overview"><img class="brand-mark" src="../../../internal/web/static/razzie-cloud-logo.png" alt="" width="46" height="46">Razzie Cloud</a>
+      <a class="service-name" href="#overview"></a>
+    </div>
+    <div class="identity">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8 12 3 3 5-6"/></svg>
+      <div class="identity-copy"><a class="account-link" href="https://auth.example.invalid/"><strong>razzie</strong></a></div>
+    </div>
+  </header>
+  <div class="app-layout">
+    <aside class="sidebar"></aside>
+    <main id="main" class="workspace" tabindex="-1"></main>
+  </div>
+  <dialog aria-labelledby="modal-heading"><article></article></dialog>
+  <div hidden id="receipt"></div>
+  <button hidden id="apply" hx-get="../fragments/applied.html" hx-params="none" hx-target="#receipt" hx-sync="this:drop"></button>
+</body>
+</html>

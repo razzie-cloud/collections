@@ -101,7 +101,7 @@ func likeLiteral(s string) string {
 }
 
 // Expressions and operators are exclusively server-chosen; all field IDs and values bind.
-func querySQL(owner uuid.UUID, c Collection, in QueryRequest, paged bool) (string, []any, error) {
+func querySQL(owner uuid.UUID, c Collection, in QueryRequest, paged bool, searchColumns ...[]string) (string, []any, error) {
 	q := in.Query
 	if e := ValidateQuery(c.Fields, q); e != nil {
 		return "", nil, e
@@ -129,6 +129,15 @@ func querySQL(owner uuid.UUID, c Collection, in QueryRequest, paged bool) (strin
 		value := bind("%" + likeLiteral(q.Search) + "%")
 		for _, f := range c.Fields {
 			if f.Type == "text" {
+				if len(searchColumns) > 0 {
+					found := false
+					for _, id := range searchColumns[0] {
+						found = found || id == f.ID
+					}
+					if !found {
+						continue
+					}
+				}
 				or = append(or, "(data->>"+bind(f.ID)+") ILIKE "+value+` ESCAPE '\'`)
 			}
 		}
@@ -313,7 +322,7 @@ func (s *Store) SaveView(ctx context.Context, owner uuid.UUID, cid, id string, i
 		if !model.ID(id) {
 			return v, sql.ErrNoRows
 		}
-		if e = tx.QueryRowContext(ctx, `SELECT revision FROM views WHERE owner=$1 AND collection_id=$2 AND id=$3 FOR UPDATE`, owner, cid, id).Scan(&v.Revision); e != nil {
+		if e = tx.QueryRowContext(ctx, `SELECT revision FROM views WHERE owner=$1 AND collection_id=$2 AND id=$3 AND joined IS NULL FOR UPDATE`, owner, cid, id).Scan(&v.Revision); e != nil {
 			return v, e
 		}
 		if v.Revision != in.Revision {
@@ -337,11 +346,20 @@ func (s *Store) SaveView(ctx context.Context, owner uuid.UUID, cid, id string, i
 			if count >= model.MaxViews {
 				return v, model.ErrLimit
 			}
+			if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM views WHERE owner=$1`, owner).Scan(&count); e != nil {
+				return v, e
+			}
+			if count >= 256 {
+				return v, model.ErrLimit
+			}
 			id = uuid.NewString()
 		}
 		v = View{ID: id, Name: in.Name, Revision: v.Revision + 1, SchemaRevision: c.SchemaRevision, Query: in.Query}
 		raw, _ := json.Marshal(in.Query)
 		_, e = tx.ExecContext(ctx, `INSERT INTO views(owner,collection_id,id,name,revision,schema_revision,definition) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(owner,collection_id,id) DO UPDATE SET name=EXCLUDED.name,revision=EXCLUDED.revision,schema_revision=EXCLUDED.schema_revision,definition=EXCLUDED.definition`, owner, cid, id, v.Name, v.Revision, c.SchemaRevision, raw)
+	}
+	if e == nil && !remove {
+		_, e = tx.ExecContext(ctx, `INSERT INTO view_sources VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, owner, id, cid)
 	}
 	// View changes invalidate reviewed schema dependencies and collection deletion.
 	if e == nil {

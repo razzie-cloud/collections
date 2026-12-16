@@ -55,6 +55,13 @@ func New(cfg config.Config, s *store.Store, v *gatewayidentity.Verifier, h *heal
 	a.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/collections", 303) })
 	a.mux.HandleFunc("GET /collections", a.page)
 	a.mux.HandleFunc("GET /collections/{id}", a.page)
+	a.mux.HandleFunc("GET /views/new", a.page)
+	a.mux.HandleFunc("GET /views/{vid}", a.page)
+	a.mux.HandleFunc("POST /views", a.relationalWrite)
+	a.mux.HandleFunc("PATCH /views/{vid}", a.relationalWrite)
+	a.mux.HandleFunc("DELETE /views/{vid}", a.relationalWrite)
+	a.mux.HandleFunc("POST /views/query", a.relationalQuery)
+	a.mux.HandleFunc("POST /views/export", a.relationalQuery)
 	a.mux.HandleFunc("POST /collections", a.create)
 	a.mux.HandleFunc("PATCH /collections/{id}", a.changeCollection)
 	a.mux.HandleFunc("DELETE /collections/{id}", a.changeCollection)
@@ -137,6 +144,11 @@ func (a *Server) error(w http.ResponseWriter, r *http.Request, status int, messa
 	reply(w, status, map[string]any{"error": language(r).T(message), "fields": translated})
 }
 func (a *Server) failure(w http.ResponseWriter, r *http.Request, e error) {
+	var dependency *store.DependencyError
+	if errors.As(e, &dependency) {
+		reply(w, 409, map[string]any{"error": language(r).T("Cannot delete collection"), "dependencies": dependency.Views})
+		return
+	}
 	var importPreview *transfer.Preview
 	if errors.As(e, &importPreview) {
 		reply(w, 422, map[string]any{"error": language(r).T("The import contains invalid rows."), "preview": localizePreview(*importPreview, language(r))})
@@ -451,6 +463,10 @@ func (d *download) Write(b []byte) (int, error) {
 }
 
 type pageData struct {
+	Views   []store.RelationalView `json:"views"`
+	View    *store.RelationalView  `json:"view"`
+	NewView bool                   `json:"new_view"`
+
 	Collections []store.Collection `json:"collections"`
 	Collection  *store.Collection  `json:"collection"`
 }
@@ -459,6 +475,7 @@ type view struct {
 	Title, State, Home, Account, Current string
 	User                                 identity
 	Collections                          []store.Collection
+	Views                                []store.RelationalView
 }
 
 func (a *Server) page(w http.ResponseWriter, r *http.Request) {
@@ -476,6 +493,24 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 	var e error
 	title := language(r).T("Overview")
 	id := r.PathValue("id")
+	d.NewView = r.URL.Path == "/views/new"
+	if vid := r.PathValue("vid"); vid != "" {
+		v, err := a.store.RelationalView(r.Context(), user(r).ID, vid)
+		if err != nil {
+			a.failure(w, r, err)
+			return
+		}
+		if r.Header.Get("Accept") == "application/json" {
+			w.Header().Set("Vary", "Accept-Language, Accept")
+			reply(w, 200, v)
+			return
+		}
+		d.View = &v
+		title = v.Name
+	}
+	if d.NewView {
+		title = language(r).T("New view")
+	}
 	if id != "" {
 		c, err := a.store.Collection(r.Context(), user(r).ID, id)
 		if err != nil {
@@ -490,8 +525,13 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 		a.failure(w, r, e)
 		return
 	}
+	d.Views, e = a.store.RelationalViews(r.Context(), user(r).ID)
+	if e != nil {
+		a.failure(w, r, e)
+		return
+	}
 	raw, _ := json.Marshal(d)
-	v := view{Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections}
+	v := view{Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
 	var out bytes.Buffer
 	if e = web.Render(&out, v, fragment); e != nil {

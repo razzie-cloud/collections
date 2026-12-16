@@ -52,12 +52,17 @@ func planSchema(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, 
 			return p, nil, model.FieldErrors{id: "This value does not match the field type."}
 		}
 	}
-	views, e := readViews(ctx, tx, owner, c.ID)
+	views, e := listRelational(ctx, tx, owner, c.ID)
 	if e != nil {
 		return p, nil, e
 	}
 	for _, v := range views {
-		if ValidateQuery(in.Fields, v.Query) != nil {
+		for i := range v.Sources {
+			if v.Sources[i].ID == c.ID {
+				v.Sources[i].Fields = in.Fields
+			}
+		}
+		if _, err := resolve(v.Definition, v.Sources); err != nil {
 			p.BrokenViews = append(p.BrokenViews, v.ID)
 		}
 	}
@@ -180,7 +185,7 @@ func (s *Store) ApplySchema(ctx context.Context, owner uuid.UUID, id string, in 
 			return c, e
 		}
 	}
-	if _, e = tx.ExecContext(ctx, `UPDATE views SET revision=revision+1,schema_revision=$3 WHERE owner=$1 AND collection_id=$2`, owner, id, c.SchemaRevision); e != nil {
+	if _, e = tx.ExecContext(ctx, `UPDATE views SET revision=revision+1,schema_revision=CASE WHEN collection_id=$2 THEN $3 ELSE schema_revision END WHERE owner=$1 AND id IN (SELECT view_id FROM view_sources WHERE owner=$1 AND collection_id=$2)`, owner, id, c.SchemaRevision); e != nil {
 		return c, e
 	}
 	if _, e = tx.ExecContext(ctx, `UPDATE collections SET revision=revision+1,schema_revision=$3,data_revision=data_revision+$4,updated_at=clock_timestamp() WHERE owner=$1 AND id=$2`, owner, id, c.SchemaRevision, len(changes)); e != nil {

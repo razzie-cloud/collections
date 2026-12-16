@@ -11,7 +11,7 @@ Request content, tokens, record URLs and backend errors stay out of logs.
 Go 1.27, pgx and append-only Goose migrations follow Planner. Composite foreign
 keys include owner and collection, including references to immutable schemas.
 The current schema pointer is deferred so collection/schema creation is atomic.
-Only explicitly confirmed collection deletion cascades data. Receipts outlive
+Only explicitly confirmed, unreferenced collection deletion cascades data. Receipts outlive
 collection deletion to prevent a retried create resurrecting deleted data.
 
 All writes first lock an owner usage row, then the collection and any affected
@@ -147,3 +147,55 @@ postgres/collections grant prepared by local-up. Swarm runs two replicas, mounts
 scoped token for UID 10001, uses authenticated TLS discovery and COLLECTIONS_IMAGE_TAG.
 Proxy policies strip identity, authenticate non-asset routes, copy verified
 assertions and permit only public GET/HEAD bundled assets. No affinity is required.
+
+## Independent views
+
+Views appear in their own sidebar section and open at /views/{id}. The main
+editor follows docs/mockups with Joins and Columns tabs, ordered fields, custom
+headings, a three-row preview and explicit saves. Each view chooses one primary
+collection and up to three distinct joined collections. Left and inner equality
+joins accept matching text, URL, decimal, Boolean or date types. Missing/null
+values do not match. Enum and structured JSON join keys, self joins, nested views,
+aggregations and calculations are outside this version. Record links open the
+ordinary source editor. Joined results themselves are read-only.
+
+Definitions bind qualified collection/field UUIDs, ordered unique headings,
+AND filters and one typed sort. PostgreSQL joins owner-scoped aliases of records;
+fixed mappings and bound parameters supply all expressions. Searches use visible
+text columns. Sorting uses explicit null placement and the source record ID tuple
+as the final tie-breaker. Pages contain 50 rows. Cursors bind owner, full definition,
+source metadata, schema and data revisions. A source change requires restarting
+pagination. Joins exceeding 10,000 rows before filtering are refused, and each
+query has a five-second statement budget. These limits do not establish production
+performance for every allowed schema.
+
+The service permits 256 views per owner. Legacy collection-based creation also
+retains its 64-per-collection cap. Definitions are bounded to 32 KiB and at most
+64 displayed fields. Exports follow the visible field order and headings, preserve
+JSON precision and use the existing spreadsheet-safe CSV encoding. JSON exports
+use independent field UUIDs and optional fields so unmatched left-join values
+can be imported into a new collection. Exports buffer
+at most 8 MiB of record values before writing. Multiple pages must have identical
+source revision bindings or the export fails before sending a body.
+
+Migration 2 retains existing view IDs, names, definitions and revisions, adds
+owner/view uniqueness and backfills view_sources. Existing saved queries are
+also available through the independent view editor. Their legacy routes remain
+compatible until edited in the new editor. Saving there stores the qualified
+definition. Every primary and joined source has an owner-scoped restrictive
+foreign key. Deleting a collection is blocked until every referencing view is
+removed or edited. The dialog links to those views. The previous behavior of
+cascading saved-view deletion is intentionally replaced.
+
+View writes lock owner usage and affected collections in ID order, then update
+the definition, dependency rows and affected metadata revisions atomically.
+Schema previews inspect every dependent view, including columns, joins, filters
+and sort fields. Removing referenced fields is blocked. Compatible schema changes
+advance dependent view revisions. Stale view writes return conflicts and preserve
+the browser draft. Reload view sources explicitly refreshes revisions without
+automatically submitting that draft.
+
+GET /views/new and /views/{id} render full pages or HTMX fragments. POST /views,
+PATCH/DELETE /views/{id}, POST /views/query and POST /views/export use strict JSON,
+verified signed identity, the existing Origin policy and no-store responses.
+No new services, database credentials or local prerequisites are required.
