@@ -60,3 +60,22 @@ func TestTypedNumberConstant(t *testing.T) {
 		t.Fatal("constant precision loss")
 	}
 }
+
+func TestMappingNestedJSONAndURL(t *testing.T) {
+	details, link := "details", "link"
+	fields := []model.Field{
+		{ID: uuid.NewString(), Label: "Details", Type: "json", Required: true},
+		{ID: uuid.NewString(), Label: "Link", Type: "url", Required: true},
+	}
+	m := Mapping{{Field: fields[0].ID, Source: "key", Key: &details}, {Field: fields[1].ID, Source: "key", Key: &link}}
+	const nested = `{"sensors":[{"reading":9007199254740993}]}`
+	raw := []byte(`{"details":` + nested + `,"link":"https://example.org/device"}`)
+	values, err := m.Apply(fields, raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(values[fields[0].ID])
+	if err != nil || string(got) != nested || values[fields[1].ID] != "https://example.org/device" {
+		t.Fatal(values, err)
+	}
+}

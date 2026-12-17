@@ -317,3 +317,22 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
 @media (max-width:760px) {
   .sidebar:has(.view-mobile) .sidebar-connections { display: block; }
 }
+
+button.json-preview {
+  display:block; max-width:min(20rem,60vw); min-height:0; margin:0; padding:.22rem .5rem;
+  font:inherit; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  color:inherit; background:var(--sidebar); border:var(--rule);
+}
+button.json-preview:is(:hover,:focus-visible) { outline:2px solid #d59b16; }
+.json-viewer article { max-width:48rem; }
+.json-viewer h2 { min-width:0; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.json-tree { padding:1rem; overflow:auto; font: .9rem/1.85 monospace; overflow-wrap:anywhere; }
+.json-tree details,.json-tree details[open]>summary { margin:0; }
+.json-tree details>div { margin-left:.45rem; padding-left:1rem; border-left:var(--rule); min-width:10rem; }
+.json-tree summary { display:list-item; list-style:revert; line-height:inherit; color:var(--pico-muted-color); }
+.json-tree summary::after { display:none; }
+.json-tree summary:hover { background:var(--sidebar); }
+.json-key { font-weight:600; color:var(--pico-color); }
+.json-string { color:var(--badge-text); white-space:pre-wrap; }
+.json-literal { color:#8345ae; }
+@media (prefers-color-scheme: dark) { .json-literal { color:#d5a5ff; } }

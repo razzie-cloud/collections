@@ -253,6 +253,23 @@ model validator; number inputs expand exactly to decimal strings, without
 float64, rounding or truncation. Records, quotas, counts, revisions, receipts and
 statistics commit together through the existing append implementation.
 
+For example, suppose Watchtower selects the following object.
+
+```json
+{"details":{"sensors":[{"reading":9007199254740993}]},"link":"https://example.org/device"}
+```
+
+Create a JSON field and a URL field. During pairing, choose **Object key** for
+both and enter `details` and `link` respectively. The JSON field stores the whole
+subtree. To keep the entire response in one JSON field, choose **Whole selected
+value**. To start deeper in the document, select that path in Watchtower first.
+Collections treats dots in a key as literal characters.
+
+In a collection or view, open the JSON preview to expand objects and arrays.
+Braces show the number of keys and brackets show the array length. Browsers
+without JSON reviver source support show exact text for data containing numbers.
+HTTP(S) links open in a new tab. Click elsewhere on the row to open the record.
+
 `204` acknowledges commit or identical replay. `409 paused` and `quota_exceeded`
 are retryable after owner action; `schema_changed` needs reconnection;
 `event_conflict` needs investigation. `422 invalid_record` includes at most twenty

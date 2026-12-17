@@ -242,3 +242,16 @@ and desktop widths. The browser suite opens a saved view from Overview,
 returns through the mobile selector and creates a view from its section.
 Build, vet, full and race tests with disposable PostgreSQL and Brave, the
 Collections image build, parent localization and cross-app race tests passed.
+
+## Nested JSON viewer and URL links, 17 December 2026
+
+Build, vet, full and race tests with disposable PostgreSQL and Brave, local
+Docker image build and parent localization checks passed. The added ingestion
+fixture passed separately with and without the race detector. It maps an object
+containing an array and a large integer alongside an HTTP(S) link.
+
+Inspected English and Hungarian light/dark screenshots at mobile, tablet and
+desktop widths. Browser checks cover nested expansion, exact integer display,
+viewer fit, focus restoration and link independence from row editing. Link
+navigation was intercepted to keep the fixture offline. Older browser fallback
+was not exercised.

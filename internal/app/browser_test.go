@@ -52,13 +52,13 @@ func TestBrowserCollections(t *testing.T) {
 			t.Run(lang+"-"+theme, func(t *testing.T) {
 				s := testutil.Storage(t)
 				owner := uuid.New()
-				fs := []model.Field{{ID: uuid.NewString(), Label: "Device", Type: "text", Required: true}, {ID: uuid.NewString(), Label: "Measurement date", Type: "date"}, {ID: uuid.NewString(), Label: "Capacity", Type: "number"}, {ID: uuid.NewString(), Label: "Details", Type: "json"}}
+				fs := []model.Field{{ID: uuid.NewString(), Label: "Device", Type: "text", Required: true}, {ID: uuid.NewString(), Label: "Measurement date", Type: "date"}, {ID: uuid.NewString(), Label: "Capacity", Type: "number"}, {ID: uuid.NewString(), Label: "Details", Type: "json"}, {ID: uuid.NewString(), Label: "Link", Type: "url"}}
 				c, e := s.Create(t.Context(), owner, store.Create{RequestID: uuid.NewString(), Name: "Batteries", Fields: fs})
 				if e != nil {
 					t.Fatal(e)
 				}
 				for i, name := range []string{"Phone", "Laptop", "Tablet"} {
-					_, e = s.Write(t.Context(), owner, c.ID, "", store.Write{RequestID: uuid.NewString(), SchemaRevision: 1, Values: model.Values{fs[0].ID: name, fs[1].ID: fmt.Sprintf("2025-01-0%d", i+1), fs[2].ID: []string{"79.123456", "9", "100"}[i], fs[3].ID: map[string]any{"exact": json.Number("9007199254740993")}}}, false)
+					_, e = s.Write(t.Context(), owner, c.ID, "", store.Write{RequestID: uuid.NewString(), SchemaRevision: 1, Values: model.Values{fs[0].ID: name, fs[1].ID: fmt.Sprintf("2025-01-0%d", i+1), fs[2].ID: []string{"79.123456", "9", "100"}[i], fs[3].ID: map[string]any{"exact": json.Number("9007199254740993"), "sensors": []any{map[string]any{"device": name, "active": true, "reading": nil}}}, fs[4].ID: "https://example.org/device"}}, false)
 					if e != nil {
 						t.Fatal(e)
 					}
@@ -155,6 +155,17 @@ func TestBrowserCollections(t *testing.T) {
                         if(a.width)assert(Math.abs(a.top+a.height/2-b.top-b.height/2)<2,'icon alignment');
                       }`)
 					screenshot(t, b, fmt.Sprintf("table-%s-%s-%d", lang, theme, width))
+					run(`const link=el('td[data-type=url] a');
+                      assert(link.href==='https://example.org/device'&&link.target==='_blank'&&link.relList.contains('noreferrer'),'URL link');
+                      link.addEventListener('click',e=>e.preventDefault(),{once:true});link.click();
+                      const preview=el('.json-preview');assert(getComputedStyle(preview).color===getComputedStyle(preview.parentElement).color,'preview contrast');preview.focus();preview.click();
+                      const tree=el('.json-tree'), nested=tree.querySelector('details:not([open]) summary');
+                      nested.click();await wait(()=>tree.textContent.includes('true'));
+                      assert(tree.textContent.includes('9007199254740993')&&!el('#editor').open,'exact JSON and independent controls');
+                      assert(tree.scrollWidth===tree.clientWidth&&document.documentElement.scrollWidth<=innerWidth,'viewer fits');`)
+					screenshot(t, b, fmt.Sprintf("json-%s-%s-%d", lang, theme, width))
+					b.Escape()
+					run(`await wait(()=>!document.querySelector('.json-viewer'));assert(document.activeElement===el('.json-preview'),'restore focus');`)
 					run(`el('tbody tr').focus();el('tbody tr').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await wait(()=>el('#editor').open);const box=el('#editor article').getBoundingClientRect();assert(box.left>=0&&box.right<=innerWidth,'editor fits');assert([...document.querySelectorAll('textarea')].some(n=>n.value.includes('9007199254740993')),'JSON editor is lossless');`)
 					screenshot(t, b, fmt.Sprintf("record-%s-%s-%d", lang, theme, width))
 					b.Escape()

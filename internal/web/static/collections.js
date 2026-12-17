@@ -166,6 +166,66 @@
   function collectionSettings(){let name;openEditor(t('Collection settings'),root=>{name=input(collection.name,{required:true,maxLength:100});root.append(label(t('Collection name'),name));},async()=>{await request('/collections/'+collection.id,{...revisions(),name:name.value.trim()},'PATCH');pristineClose();await refreshCollection();});
     $('editor-actions').prepend(button(t('Delete collection'),async()=>{if(!confirm(t('Permanently delete this collection and all its records?')+' '+collection.row_count))return;await request('/collections/'+collection.id,{...revisions(),confirm:true},'DELETE');pristineClose();navigate('/collections');}));reloadEditor=async()=>{await refreshCollection();message(t('Saved revisions reloaded. Review your draft before saving.'),true);};}
   function display(f,value,record){if(value===null)return t('Null');if(value===undefined)return t('Unset');if(f.type==='boolean')return value?t('True'):t('False');if(f.type==='enum')return f.choices.find(c=>c.id===value)?.label||value;if(f.type==='json')return record?.json_text?.[f.id]||JSON.stringify(value);return String(value);}
+  function jsonBranch(key,value,depth=0){
+    const name=el('span',key,{className:'json-key'});
+    if(value===null||typeof value!=='object'||value instanceof Raw){
+      const line=el('div');
+      line.append(name,' ',el('span',value instanceof Raw?value.text:JSON.stringify(value),
+        {className:typeof value==='string'?'json-string':'json-literal'}));
+      return line;
+    }
+    const array=Array.isArray(value),keys=Object.keys(value);
+    if(!keys.length){
+      const line=el('div');line.append(name,array?' []':' {}');return line;
+    }
+    const group=el('details'),summary=el('summary');
+    summary.append(name,' ',array?'['+keys.length+']':'{'+keys.length+'}');
+    group.append(summary);
+    function expand(){
+      const children=el('div');
+      for(const k of keys)children.append(jsonBranch(array?'['+k+']':JSON.stringify(k)+':',value[k],depth+1));
+      group.append(children);
+    }
+    if(depth<2){expand();group.open=true;}
+    else group.addEventListener('toggle',expand,{once:true});
+    return group;
+  }
+  function inspectJSON(label,text){
+    const dialog=el('dialog',null,{className:'json-viewer'}),article=el('article');
+    dialog.setAttribute('aria-label',label);
+    const heading=el('div',null,{className:'dialog-heading'});
+    heading.append(el('h2',label),button(t('Close'),()=>dialog.close()));
+    const tree=el('div',null,{className:'json-tree',tabIndex:0});
+    // Older engines lack reviver source text. Never show a rounded number.
+    let exact=true;
+    const value=JSON.parse(text,(_,v,context)=>{
+      if(typeof v!=='number')return v;
+      if(!context?.source)exact=false;
+      return new Raw(context?.source);
+    });
+    tree.append(exact?jsonBranch('',value):text);
+    article.append(heading,tree);dialog.append(article);document.body.append(dialog);
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    dialog.showModal();
+  }
+  function resultCell(f,record,missing){
+    const td=el('td'),value=record.values[f.id],text=display(f,value,record);
+    td.dataset.type=value==null?'missing':f.type;
+    if(f.type==='url'&&typeof value==='string'){
+      td.append(el('a',value,{href:value,target:'_blank',rel:'noopener noreferrer',title:value}));
+    }else if(f.type==='json'&&value!=null){
+      const preview=button(text.length>64?text.slice(0,63)+'…':text,()=>inspectJSON(f.label,text),false);
+      preview.className='json-preview';
+      preview.title=t('View JSON');
+      preview.setAttribute('aria-label',preview.title+' · '+f.label);
+      preview.setAttribute('aria-haspopup','dialog');
+      td.append(preview);
+    }else{
+      td.textContent=value==null?(missing??text):text;
+      td.title=td.textContent;
+    }
+    return td;
+  }
   async function loadTable(cursor=''){
     const p=await request('/collections/'+collection.id+'/query',{schema_revision:collection.schema_revision,query,cursor});next=p.next;
     const container=$('table-container');if(!container)return;
@@ -179,7 +239,8 @@
     }
     thead.append(header);table.append(thead);const tbody=el('tbody');
     for(const r of p.records){const tr=el('tr',null,{tabIndex:0});tr.dataset.record=r.id;tr.setAttribute('aria-label',t('Open record')+' '+r.id);const open=async()=>{const record=await request('/collections/'+collection.id+'/records/'+r.id,undefined,'GET');recordEditor(record);};tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});tr.addEventListener('keydown',e=>{if(e.target===tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();run(open);}});
-      for(const f of fields){const td=el('td'),value=r.values[f.id];td.dataset.type=value==null?'missing':f.type;if(f.type==='url'&&typeof value==='string'){const a=el('a',value,{href:value,target:'_blank',rel:'noopener noreferrer'});td.append(a);}else td.textContent=display(f,value,r);td.title=display(f,value,r);tr.append(td);}tbody.append(tr);
+      for(const f of fields)tr.append(resultCell(f,r));
+      tbody.append(tr);
     }table.append(tbody);container.append(table);$('empty-result').hidden=p.records.length>0;$('empty-result').textContent=collection.row_count===0?t('This collection is empty. Add or import a record.'):t('No records match this query.');$('next-page').hidden=!next;dirty=false;
   }
   function filterEditor(context=collection,q=query,onApply=null){let rows,columns;openEditor(t('Filter and columns'),root=>{
@@ -401,14 +462,10 @@
     for(const record of p.records.slice(0,preview?3:50)){
       const tr=body.insertRow();if(!preview){
         tr.tabIndex=0;tr.dataset.record=record.id;tr.setAttribute('aria-label',t('Source records'));
-        const open=()=>viewRecords(record,p.sources[record.id]);tr.addEventListener('click',e=>{if(!e.target.closest('a'))run(open);});
+        const open=()=>viewRecords(record,p.sources[record.id]);tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});
         tr.addEventListener('keydown',e=>{if(e.target===tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();run(open);}});
       }
-      for(const f of p.fields){
-        const td=el('td'),value=record.values[f.id];td.dataset.type=value==null?'missing':f.type;
-        if(f.type==='url'&&value){td.append(el('a',String(value),{href:value,target:'_blank',rel:'noopener noreferrer'}));}else td.textContent=value==null?'—':display(f,value,record);
-        tr.append(td);
-      }
+      for(const f of p.fields)tr.append(resultCell(f,record,'—'));
     }
     wrap.append(table);result.append(wrap);
     if(!p.records.length)result.append(el('p',t('No records match this query.'),{className:'empty'}));
