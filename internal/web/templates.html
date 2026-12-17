@@ -30,7 +30,7 @@
       <nav aria-label="{{.T "Collections"}}">
         <p class="eyebrow">{{.T "Collections"}}</p>
         <ul>
-          <li><a href="/collections" hx-get="/collections" hx-target="#collections-app" hx-swap="outerHTML" {{if and (not .Current) (not .ConnectionScreen)}}aria-current="page"{{end}}>
+          <li><a href="/collections" hx-get="/collections" hx-target="#collections-app" hx-swap="outerHTML" {{if .Overview}}aria-current="page"{{end}}>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             {{.T "Overview"}}
           </a></li>
@@ -41,30 +41,41 @@
           {{end}}
         </ul>
       </nav>
-      <nav aria-label="{{.T "Views"}}"><p class="eyebrow">{{.T "Views"}}</p><ul>
+      {{if .Views}}<nav aria-label="{{.T "Views"}}"><p class="eyebrow">{{.T "Views"}}</p><ul>
       {{range .Views}}<li><a href="/views/{{.ID}}" hx-get="/views/{{.ID}}" hx-target="#collections-app" hx-swap="outerHTML"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>{{.Name}}</span></a></li>{{end}}
-      <li><a href="/views/new" hx-get="/views/new" hx-target="#collections-app" hx-swap="outerHTML">{{.T "New view"}}</a></li>
-      </ul></nav>
-      <nav class="sidebar-connections" aria-label="{{.T "Connections"}}"><ul><li><a href="/connections" hx-get="/connections" hx-target="#collections-app" hx-swap="outerHTML">{{.T "Connections"}}</a></li></ul></nav>
+      </ul></nav>{{end}}
+      <nav class="sidebar-connections" aria-label="{{.T "Connections"}}"><ul><li><a href="/connections" hx-get="/connections" hx-target="#collections-app" hx-swap="outerHTML"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l2-2"/></svg>{{.T "Connections"}}</a></li></ul></nav>
     </aside>
     <main id="main" class="workspace" tabindex="-1">
       <div id="feedback" role="status" aria-live="polite"></div>
       <div class="page-heading">
         <div><h1>{{.Title}}</h1>{{if .Current}}<p>{{.T "Records:"}} <span id="record-count"></span></p>{{end}}</div>
-        <div id="heading-actions" class="toolbar"></div>
+        {{if not .Overview}}<div id="heading-actions" class="toolbar"></div>{{end}}
       </div>
       <div id="collections-content">
-        {{if not .Current}}
+        {{if .Overview}}
+        <div class="section-heading">
+          <h2>{{.T "Collections"}}</h2>
+          <div id="heading-actions" class="toolbar"></div>
+        </div>
         <div class="collection-grid">
           {{range .Collections}}
           <a class="collection-card" href="/collections/{{.ID}}" hx-get="/collections/{{.ID}}" hx-target="#collections-app" hx-swap="outerHTML">
             {{template "table-icon"}}
-            <div><h2>{{.Name}}</h2><p>{{$.T "Records:"}} {{.RowCount}}</p></div>
+            <div><h3>{{.Name}}</h3><p>{{$.T "Records:"}} {{.RowCount}}</p></div>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
           </a>
           {{else}}
           <div class="empty">{{template "table-icon"}}<p>{{.T "Create a collection to define fields and keep records."}}</p></div>
           {{end}}
+        </div>
+        <div class="section-heading">
+          <h2>{{.T "Views"}}</h2>
+          <div id="view-actions" class="toolbar"></div>
+        </div>
+        <div id="view-grid" class="collection-grid">
+          {{if not .Collections}}<p>{{.T "Create a collection before adding a view."}}</p>
+          {{else if not .Views}}<p>{{.T "No saved views yet."}}</p>{{end}}
         </div>
         {{end}}
       </div>

@@ -111,6 +111,11 @@ func TestBrowserCollections(t *testing.T) {
                       assert(layout.left===header.left&&layout.right===header.right&&layout.width===Math.min(innerWidth,1680),'shared frame');
                       assert(header.height===78&&header.bottom===sidebar.top,'header alignment');
                       if(innerWidth>760)assert(sidebar.width===(innerWidth<=1200?190:215),'sidebar width');
+                      const sections=[...document.querySelectorAll('#collections-content h2')];
+                      assert(sections.map(h=>h.textContent).join('|')===[tr('Collections'),tr('Views')].join('|'),'overview headings');
+                      assert(!document.querySelector('.sidebar a[href="/views/new"]'),'navigation only');
+                      const create=rect('#heading-actions [data-action=add]'),view=rect('#view-actions [data-action=add]');
+                      assert(create.right===view.right&&create.height===view.height,'create action alignment');
                       assert(rect('.collection-card').left===rect('h1').left,'collection alignment');
                       assert(document.documentElement.scrollWidth<=innerWidth,'collection overflow');
                       assert(el('.collection-card').textContent.includes('Batteries'),'collection link');

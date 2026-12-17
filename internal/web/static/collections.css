@@ -192,7 +192,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
 }
 @media(max-width:760px) {
   .app-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
-  .sidebar { border-right:0; border-bottom:var(--rule); padding:.6rem 1rem; }
+  .sidebar { border-right:0; border-bottom:var(--rule); padding:.6rem 1rem; gap:.5rem; }
   .eyebrow { display:none; }
   .sidebar nav ul { display:flex; gap:.25rem; overflow:auto; padding:4px; margin:-4px; }
   .sidebar nav li { flex:none; }
@@ -208,7 +208,7 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
   .filter-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media(max-width:540px) {
-  #heading-actions:has([data-action=upload]),#heading-actions:has([data-action=upload]) button { width:100%; }
+  .section-heading .toolbar,.section-heading button { width:100%; }
   .query-panel { padding:.8rem; }
   .querybar { gap:.45rem; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto; }
   .querybar select { padding-left:.55rem; padding-right:1.75rem; background-position:right .45rem center; }
@@ -258,7 +258,10 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
 #view-results { margin:1rem 0 2rem; }
 #view-count { margin:1rem 0 .6rem; }
 .source-record { border-bottom:var(--rule); padding-bottom:1rem; margin-bottom:1rem; }
-#collections-content>.collection-grid+h2 { margin-top:1.5rem; }
+.section-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem; }
+.collection-grid + .section-heading { margin-top:2rem; }
+.collection-card h3 { margin:0; overflow-wrap:anywhere; }
+#view-grid>p { grid-column:1/-1; margin:0; }
 @media(max-width:1100px) {
  .view-join { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 42px; }
  .view-join>label:first-child { grid-column:1/4; }
@@ -295,7 +298,8 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
 }
 .relational #heading-actions .secondary span { position:static; width:auto; height:auto; clip-path:none; overflow:visible; }
 .view-editor-footer>button { margin:0; }
-.view-mobile select:last-child { color:var(--nav-ink); background-color:var(--nav-active); border-color:transparent; font-weight:600; }
+.view-mobile select:only-child { grid-column:1/-1; }
+.view-mobile select:nth-child(2) { color:var(--nav-ink); background-color:var(--nav-active); border-color:transparent; font-weight:600; }
 
 .connection-approval { max-width: 48rem; }
 .connection-approval fieldset { border: 1px solid var(--pico-muted-border-color); border-radius: .5rem; padding: 1rem; margin: 0 0 1rem; min-width: 0; }

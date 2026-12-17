@@ -482,6 +482,7 @@ type view struct {
 	User                                 identity
 	Collections                          []store.Collection
 	Views                                []store.RelationalView
+	Overview                             bool
 	ConnectionScreen                     string
 }
 
@@ -530,7 +531,7 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 		title = v.Name
 	}
 	if d.NewView {
-		title = language(r).T("New view")
+		title = language(r).T("Create view")
 	}
 	if id != "" {
 		c, err := a.store.Collection(r.Context(), user(r).ID, id)
@@ -553,6 +554,7 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(d)
 	v := view{Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
+	v.Overview = id == "" && d.View == nil && !d.NewView && d.ConnectionScreen == ""
 	v.ConnectionScreen = d.ConnectionScreen
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
 	var out bytes.Buffer

@@ -82,7 +82,10 @@ func TestBrowserRelationalViews(t *testing.T) {
 				run := func(js string) { b.Run(prefix + js) }
 				for _, w := range []int{320, 390, 768, 1440} {
 					b.Viewport(w, 1000)
-					b.Navigate(testOrigin + "/views/" + v.ID)
+					b.Navigate(testOrigin + "/collections")
+					run(`await wait(()=>document.body.dataset.ready==='true');assert(el('#view-grid h3').textContent==='Order overview');assert(document.documentElement.scrollWidth<=innerWidth,'overview overflow');`)
+					screenshot(t, b, fmt.Sprintf("overview-%s-%s-%d", lang, theme, w))
+					run(`el('#view-grid a').click();await wait(()=>document.querySelector('.view-tools'));`)
 					run(`await wait(()=>document.body.dataset.ready==='true');assert(document.querySelectorAll('tbody tr').length===2,'rows');assert(document.documentElement.scrollWidth<=innerWidth,'overflow');`)
 					screenshot(t, b, fmt.Sprintf("view-%s-%s-%d", lang, theme, w))
 					run(`await clickT('Edit view');await wait(()=>document.querySelector('.view-join'));assert(document.querySelectorAll('.view-join').length===1);assert(document.documentElement.scrollWidth<=innerWidth,'editor overflow');`)
@@ -100,6 +103,7 @@ func TestBrowserRelationalViews(t *testing.T) {
 						t.Fatal(e)
 					}
 				}
+				run(`const nav=el('.view-mobile select');nav.value='/collections';nav.dispatchEvent(new Event('change'));await wait(()=>document.querySelector('#view-grid'));`)
 				b.Navigate(testOrigin + "/collections/" + c.ID)
 				run(`await wait(()=>document.body.dataset.ready==='true');await clickT('Collection settings');`)
 				// Avoid the native confirmation while testing the dependency response itself.
@@ -107,7 +111,8 @@ func TestBrowserRelationalViews(t *testing.T) {
 				screenshot(t, b, fmt.Sprintf("blocked-%s-%s", lang, theme))
 				b.Navigate(testOrigin + "/views/" + v.ID)
 				run(`await wait(()=>document.body.dataset.ready==='true');const header=el('.topbar');window.headerFixture=header;await clickT('Filter');await clickT('Add filter');el('.filter-row input').value='Alice';await clickT('Apply filters');await wait(()=>document.querySelectorAll('tbody tr').length===1);await clickT('Sort');await clickT('Apply sort');await clickT('Edit view');await wait(()=>document.querySelector('.view-editor'));await clickT('Columns');const move=el('.view-column .view-moves button:nth-child(2)');move.click();await frame();assert(el('.view-column>span:nth-child(2)').textContent.includes('Customers'),'move');const alias=el('.view-column input');alias.value='Customer alias';alias.dispatchEvent(new Event('input',{bubbles:true}));await clickT('Preview');await wait(()=>el('thead th').textContent==='Customer alias');await clickT('Save view');await wait(()=>document.body.dataset.ready==='true'&&!document.querySelector('.view-editor'));assert(el('thead th').textContent==='Customer alias');assert(window.headerFixture===el('.topbar'),'stable header');`)
-				b.Navigate(testOrigin + "/views/new")
+				b.Navigate(testOrigin + "/collections")
+				run(`await clickT('Create view');await wait(()=>document.querySelector('.view-settings'));`)
 				run(`await wait(()=>document.body.dataset.ready==='true');el('.view-settings input').value='New joined view';el('.view-settings input').dispatchEvent(new Event('input',{bubbles:true}));await clickT('Add join');await clickT('Add join');await wait(()=>!el('#editor').open&&document.querySelector('.view-join'));await clickT('Save view');await wait(()=>document.body.dataset.ready==='true'&&el('h1').textContent==='New joined view'&&!document.querySelector('.view-editor'));`)
 				b.AssertNoErrors()
 			})

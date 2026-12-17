@@ -233,3 +233,12 @@ The requested Connections navigation placement was subsequently moved below View
 anchored to the sidebar bottom on desktop and last on mobile. The cross-app race
 matrix and existing Collections/Views browser suites passed after the move, as did
 localization. Updated screenshots were visually inspected in both themes.
+
+## Overview actions, 17 December 2026
+
+Reviewed Collections and Views headings, creation controls, card icons and
+sidebar spacing in English and Hungarian, light and dark, at mobile, tablet
+and desktop widths. The browser suite opens a saved view from Overview,
+returns through the mobile selector and creates a view from its section.
+Build, vet, full and race tests with disposable PostgreSQL and Brave, the
+Collections image build, parent localization and cross-app race tests passed.
