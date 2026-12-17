@@ -1,8 +1,8 @@
 # Collections development
 
-Independent Go module `github.com/razzie-cloud/collections`. Remote publication and
-parent submodule registration are pending; keep source in this repository and
-read the parent's `docs/collections-release.md` before publishing anything.
+Independent Go module `github.com/razzie-cloud/collections`, registered as a parent
+Git submodule. Keep source in this repository. Publish component commits before
+parent pins, and publish compatible images before deployment.
 
 - PostgreSQL is authoritative for collections, immutable schemas, records, views,
   usage and retry receipts. Back up the entire database, including Goose state.

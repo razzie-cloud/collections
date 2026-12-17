@@ -27,7 +27,7 @@ For a standalone launch, set `ORIGIN`, `ACCESS_GATEWAY_URL` and `POSTGRES_URI`
 `go run ./cmd/collections`. All ordinary requests require signed Gateway identity.
 Only bundled GET/HEAD assets are public; probes use a private host.
 Parent Compose provides Air and the scoped broker grant through `make local-up`.
-The parent release handoff explains the pending remote/submodule registration.
+The parent registers this repository as a Git submodule and initializes its pinned commit.
 
 See the [service reference](docs/reference.md), [contributor guide](AGENTS.md)
 and [verification record](docs/verification.md). Back up the entire database.
