@@ -54,7 +54,7 @@ func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Impor
 	if !p.Valid {
 		return result, &p
 	}
-	result, e = appendRows(ctx, tx, owner, c, values)
+	result, e = s.appendRows(ctx, tx, owner, c, values)
 	if e != nil {
 		return result, e
 	}
@@ -64,13 +64,13 @@ func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Impor
 	return result, tx.Commit()
 }
 
-func appendRows(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, values []model.Values) (ImportResult, error) {
+func (s *Store) appendRows(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, values []model.Values) (ImportResult, error) {
 	var result ImportResult
-	if c.RowCount+len(values) > model.MaxRows {
+	if len(values) > s.limits.MaxRows-c.RowCount {
 		return result, model.ErrLimit
 	}
 	for _, v := range values {
-		r, e := insertRecord(ctx, tx, owner, c, v)
+		r, e := s.insertRecord(ctx, tx, owner, c, v)
 		if e != nil {
 			return result, e
 		}
@@ -158,7 +158,8 @@ func (s *Store) Export(ctx context.Context, owner uuid.UUID, id string, in Query
 			return e
 		}
 	}
-	count, total := 0, 0
+	count := 0
+	var total int64
 	for rows.Next() {
 		r, e := scanRecord(rows)
 		if e != nil {
@@ -166,8 +167,8 @@ func (s *Store) Export(ctx context.Context, owner uuid.UUID, id string, in Query
 		}
 		count++
 		raw, _ := json.Marshal(r.Values)
-		total += len(raw)
-		if count > model.MaxRows || total > model.MaxOwnerBytes {
+		total += int64(len(raw))
+		if count > s.limits.MaxRows || total > s.limits.MaxOwnerBytes {
 			return model.ErrLimit
 		}
 		if cw != nil {

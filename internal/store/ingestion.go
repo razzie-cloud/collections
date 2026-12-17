@@ -433,7 +433,7 @@ func (s *Store) AppendEvent(ctx context.Context, in ingest.Event, raw []byte, se
 		}
 		return e
 	}
-	if _, e = appendRows(ctx, tx, g.owner, c, []model.Values{values}); e != nil {
+	if _, e = s.appendRows(ctx, tx, g.owner, c, []model.Values{values}); e != nil {
 		return e
 	}
 	if _, e = tx.ExecContext(ctx, `INSERT INTO ingest_receipts(owner,collection_id,grant_id,event_id,digest) VALUES($1,$2,$3,$4,$5)`, g.owner, g.CollectionID, g.ID, in.EventID, ingest.Digest(raw)); e != nil {

@@ -196,7 +196,7 @@ func (s *Store) ApplySchema(ctx context.Context, owner uuid.UUID, id string, in 
 	for _, r := range changes {
 		delta += int64(len(r.Raw) - r.OldSize)
 	}
-	if e = quota(ctx, tx, owner, delta); e != nil {
+	if e = s.quota(ctx, tx, owner, delta); e != nil {
 		return c, e
 	}
 	for _, r := range changes {

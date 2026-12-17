@@ -15,6 +15,7 @@ import (
 	"github.com/razzie-cloud/collections/internal/brokerdiscovery"
 	"github.com/razzie-cloud/collections/internal/gatewayidentity"
 	"github.com/razzie-cloud/collections/internal/ingest"
+	"github.com/razzie-cloud/collections/internal/model"
 )
 
 type Config struct {
@@ -22,11 +23,14 @@ type Config struct {
 	PostgresURI, PostgresURIFrom, PasswordFile    string
 	BrokerTokenFile, BrokerCAFile, LogLevel       string
 	IngestPort, IngestClients                     string
+	MaxRows, MaxCollections                       int
+	MaxOwnerBytes                                 int64
 	Clients                                       map[string]string
 }
 
 func Load(args []string, env func(string) string) (Config, error) {
 	var c Config
+	var maxRows, maxCollections, maxOwnerBytes string
 
 	f := flag.NewFlagSet("collections", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -50,11 +54,28 @@ func Load(args []string, env func(string) string) (Config, error) {
 	str(&c.IngestPort, "ingest-port", "INGEST_PORT", "")
 	str(&c.IngestClients, "ingest-clients", "INGEST_CLIENTS", "")
 
+	str(&maxRows, "max-rows", "MAX_ROWS", strconv.Itoa(model.MaxRows))
+	str(&maxCollections, "max-collections", "MAX_COLLECTIONS", strconv.Itoa(model.MaxCollections))
+	str(&maxOwnerBytes, "max-owner-bytes", "MAX_OWNER_BYTES", strconv.FormatInt(model.MaxOwnerBytes, 10))
+
 	if err := f.Parse(args); err != nil {
 		return c, errors.New("invalid command-line configuration")
 	}
 	if f.NArg() != 0 {
 		return c, errors.New("unexpected arguments")
+	}
+	rows, err := strconv.ParseInt(maxRows, 10, 32)
+	if err != nil || rows < 1 {
+		return c, errors.New("MAX_ROWS must be an integer between 1 and 2147483647")
+	}
+	c.MaxRows = int(rows)
+	c.MaxCollections, err = strconv.Atoi(maxCollections)
+	if err != nil || c.MaxCollections < 1 {
+		return c, errors.New("MAX_COLLECTIONS must be a positive integer")
+	}
+	c.MaxOwnerBytes, err = strconv.ParseInt(maxOwnerBytes, 10, 64)
+	if err != nil || c.MaxOwnerBytes < 1 {
+		return c, errors.New("MAX_OWNER_BYTES must be a positive 64-bit integer")
 	}
 	p, err := strconv.Atoi(c.Port)
 	if err != nil || p < 1 || p > 65535 {

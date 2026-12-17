@@ -29,7 +29,7 @@ func New(t *testing.T, o uuid.UUID) *Fixture {
 	t.Cleanup(f.Private.Close)
 	f.Public.URL = "http://" + f.Public.Listener.Addr().String()
 	f.Private.URL = "http://" + f.Private.Listener.Addr().String()
-	f.Store = store.New(database(t))
+	f.Store = store.New(database(t), store.DefaultLimits())
 	return f
 }
 func (f *Fixture) Start(t *testing.T, producer string) {
@@ -40,7 +40,7 @@ func (f *Fixture) Start(t *testing.T, producer string) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	secondStore := store.New(replica(t, f.Store.DB()))
+	secondStore := store.New(replica(t, f.Store.DB()), store.DefaultLimits())
 	second, e := app.New(config.Config{Origin: f.Public.URL, LandingOrigin: "https://home.fixture", IngestPort: "8082", Clients: clients}, secondStore, v, health.New())
 	if e != nil {
 		t.Fatal(e)

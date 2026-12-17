@@ -46,7 +46,7 @@ func Storage(t *testing.T) *store.Store {
 	if e = db.Migrate(t.Context(), database); e != nil {
 		t.Fatal(e)
 	}
-	return store.New(database)
+	return store.New(database, store.DefaultLimits())
 }
 
 // Replica opens an independent pool against the same isolated schema.
@@ -69,5 +69,5 @@ func Replica(t *testing.T, first *store.Store) *store.Store {
 	}
 	t.Cleanup(func() { database.Close() })
 	database.SetMaxOpenConns(4)
-	return store.New(database)
+	return store.New(database, store.DefaultLimits())
 }

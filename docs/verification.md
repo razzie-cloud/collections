@@ -255,3 +255,22 @@ desktop widths. Browser checks cover nested expansion, exact integer display,
 viewer fit, focus restoration and link independence from row editing. Link
 navigation was intercepted to keep the fixture offline. Older browser fallback
 was not exercised.
+
+## Configurable capacity limits (2026-12-17)
+
+- Build, vet, full suite (153 passes with browser coverage), and race suite
+  (143 passes; browser opt-in omitted) passed against an isolated loopback
+  PostgreSQL 17 container with temporary schemas. The optional whole-database
+  restore test was not enabled for this change.
+- Added coverage for missing/empty defaults, environment overrides, CLI precedence,
+  invalid/nonpositive/overflow values, owner-scoped collection caps, row caps on
+  manual writes/imports/create-from-file, atomic import rollback, logical byte
+  quotas on edits/imports/schema rewrites, shrinking/deleting above lowered quotas,
+  configured Watchtower ingestion row/byte caps, independent store settings and
+  export beyond the former 10,000-row cap.
+- Parent localization checks, default/storage-demo Compose validation and Swarm
+  offline validation passed with example-only placeholder image selections.
+  Custom capacity settings were checked in Compose output and through Make's
+  exports into Swarm container configuration. Operator environments were untouched.
+- Production image built locally as `razcloud-collections:limits-validation`.
+  No publication, push or deployment was performed.

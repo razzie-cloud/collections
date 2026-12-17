@@ -48,7 +48,7 @@ func TestWholeDatabaseBackupRestore(t *testing.T) {
 	if e = db.Migrate(t.Context(), source); e != nil {
 		t.Fatal(e)
 	}
-	s := store.New(source)
+	s := store.New(source, store.DefaultLimits())
 	owner := uuid.New()
 	fs := fields()
 	c := create(t, s, owner, fs)
@@ -98,7 +98,7 @@ func TestWholeDatabaseBackupRestore(t *testing.T) {
 	if e = db.Migrate(t.Context(), database); e != nil {
 		t.Fatal(e)
 	}
-	restored := store.New(database)
+	restored := store.New(database, store.DefaultLimits())
 	actual, e := restored.Collection(t.Context(), owner, c.ID)
 	if e != nil || model.Digest(actual) != model.Digest(c) {
 		t.Fatal("collection/views not restored", e)

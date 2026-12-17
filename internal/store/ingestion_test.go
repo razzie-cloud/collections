@@ -188,7 +188,11 @@ func TestIngestionLifecycle(t *testing.T) {
 }
 
 func TestIngestionExpiryAndAtomicRollback(t *testing.T) {
-	s := testutil.Storage(t)
+	base := testutil.Storage(t)
+	limits := store.DefaultLimits()
+	limits.MaxOwnerBytes = 512
+	limits.MaxRows = 1
+	s := store.New(base.DB(), limits)
 	ctx := t.Context()
 	o := uuid.New()
 	field := model.Field{ID: uuid.NewString(), Label: "Value", Type: "number", Required: true}
@@ -244,7 +248,7 @@ func TestIngestionExpiryAndAtomicRollback(t *testing.T) {
 		t.Fatal("precision loss accepted")
 	}
 	event.Data = json.RawMessage(`42.75`)
-	if _, e = s.DB().Exec(`UPDATE owner_usage SET logical_bytes=$2 WHERE owner=$1`, o, model.MaxOwnerBytes); e != nil {
+	if _, e = s.DB().Exec(`UPDATE owner_usage SET logical_bytes=$2 WHERE owner=$1`, o, limits.MaxOwnerBytes); e != nil {
 		t.Fatal(e)
 	}
 	if e = send(); !errors.Is(e, model.ErrLimit) {
@@ -259,6 +263,10 @@ func TestIngestionExpiryAndAtomicRollback(t *testing.T) {
 	}
 	if e = send(); e != nil {
 		t.Fatal(e)
+	}
+	event.EventID = uuid.NewString()
+	if e = send(); !errors.Is(e, model.ErrLimit) {
+		t.Fatal("configured ingestion row limit", e)
 	}
 	c, e = s.Collection(ctx, o, c.ID)
 	if e != nil {

@@ -90,3 +90,48 @@ func TestIngestionConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestCapacityLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		env               map[string]string
+		args              []string
+		rows, collections int
+		bytes             int64
+	}{
+		{"defaults", nil, nil, 10000, 128, 104857600},
+		{"empty", map[string]string{"MAX_ROWS": "", "MAX_COLLECTIONS": "", "MAX_OWNER_BYTES": ""}, nil, 10000, 128, 104857600},
+		{"environment", map[string]string{"MAX_ROWS": "20000", "MAX_COLLECTIONS": "256", "MAX_OWNER_BYTES": "5368709120"}, nil, 20000, 256, 5368709120},
+		{"flags", map[string]string{"MAX_ROWS": "20000", "MAX_COLLECTIONS": "256", "MAX_OWNER_BYTES": "5368709120"}, []string{"--max-rows=2", "--max-collections=3", "--max-owner-bytes=1024"}, 2, 3, 1024},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := validEnv()
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			c, err := Load(tc.args, func(k string) string { return env[k] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.MaxRows != tc.rows || c.MaxCollections != tc.collections || c.MaxOwnerBytes != tc.bytes {
+				t.Fatalf("unexpected limits: %+v", c)
+			}
+		})
+	}
+	for _, key := range []string{"MAX_ROWS", "MAX_COLLECTIONS", "MAX_OWNER_BYTES"} {
+		for _, value := range []string{"0", "-1", "1.5", "abc", "9223372036854775808"} {
+			t.Run(key+"/"+value, func(t *testing.T) {
+				env := validEnv()
+				env[key] = value
+				if _, err := Load(nil, func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), key) {
+					t.Fatalf("expected %s validation error, got %v", key, err)
+				}
+			})
+		}
+	}
+	env := validEnv()
+	env["MAX_ROWS"] = "2147483648"
+	if _, err := Load(nil, func(k string) string { return env[k] }); err == nil {
+		t.Fatal("row count exceeds PostgreSQL integer range")
+	}
+}

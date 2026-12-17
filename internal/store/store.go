@@ -38,10 +38,22 @@ type View struct {
 	SchemaRevision int64  `json:"schema_revision"`
 	Query          Query  `json:"query"`
 }
-type Store struct{ db *sql.DB }
+type Limits struct {
+	MaxRows, MaxCollections int
+	MaxOwnerBytes           int64
+}
 
-func New(db *sql.DB) *Store  { return &Store{db: db} }
-func (s *Store) DB() *sql.DB { return s.db }
+func DefaultLimits() Limits {
+	return Limits{MaxRows: model.MaxRows, MaxCollections: model.MaxCollections, MaxOwnerBytes: model.MaxOwnerBytes}
+}
+
+type Store struct {
+	db     *sql.DB
+	limits Limits
+}
+
+func New(db *sql.DB, limits Limits) *Store { return &Store{db: db, limits: limits} }
+func (s *Store) DB() *sql.DB               { return s.db }
 
 type querier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -145,13 +157,13 @@ func (s *Store) begin(ctx context.Context, owner uuid.UUID) (*sql.Tx, error) {
 	}
 	return tx, nil
 }
-func quota(ctx context.Context, tx *sql.Tx, owner uuid.UUID, delta int64) error {
+func (s *Store) quota(ctx context.Context, tx *sql.Tx, owner uuid.UUID, delta int64) error {
 	var n int64
 	e := tx.QueryRowContext(ctx, `SELECT logical_bytes FROM owner_usage WHERE owner=$1`, owner).Scan(&n)
 	if e != nil {
 		return e
 	}
-	if n+delta > model.MaxOwnerBytes && delta > 0 {
+	if delta > 0 && delta > s.limits.MaxOwnerBytes-n {
 		return model.ErrLimit
 	}
 	_, e = tx.ExecContext(ctx, `UPDATE owner_usage SET logical_bytes=logical_bytes+$2 WHERE owner=$1`, owner, delta)
@@ -212,7 +224,7 @@ func (s *Store) create(ctx context.Context, owner uuid.UUID, in Create, rows []m
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM collections WHERE owner=$1`, owner).Scan(&n); e != nil {
 		return c, e
 	}
-	if n >= model.MaxCollections {
+	if n >= s.limits.MaxCollections {
 		return c, model.ErrLimit
 	}
 	c = Collection{ID: uuid.NewString(), Name: in.Name, Revision: 1, DataRevision: 1, SchemaRevision: 1, Fields: in.Fields, Views: []View{}}
@@ -224,7 +236,7 @@ func (s *Store) create(ctx context.Context, owner uuid.UUID, in Create, rows []m
 		return c, e
 	}
 	if len(rows) > 0 {
-		result, err := appendRows(ctx, tx, owner, c, rows)
+		result, err := s.appendRows(ctx, tx, owner, c, rows)
 		if err != nil {
 			return c, err
 		}
@@ -276,7 +288,7 @@ func (s *Store) ChangeCollection(ctx context.Context, owner uuid.UUID, id string
 		if e = tx.QueryRowContext(ctx, `SELECT COALESCE(sum(logical_bytes),0) FROM records WHERE owner=$1 AND collection_id=$2`, owner, id).Scan(&n); e != nil {
 			return c, e
 		}
-		if e = quota(ctx, tx, owner, -n); e != nil {
+		if e = s.quota(ctx, tx, owner, -n); e != nil {
 			return c, e
 		}
 		_, e = tx.ExecContext(ctx, `DELETE FROM collections WHERE owner=$1 AND id=$2`, owner, id)
@@ -331,12 +343,12 @@ func bump(ctx context.Context, tx *sql.Tx, owner uuid.UUID, id string, rows int)
 	_, e := tx.ExecContext(ctx, `UPDATE collections SET data_revision=data_revision+1,row_count=row_count+$3,updated_at=clock_timestamp() WHERE owner=$1 AND id=$2`, owner, id, rows)
 	return e
 }
-func insertRecord(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, values model.Values) (Record, error) {
+func (s *Store) insertRecord(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, values model.Values) (Record, error) {
 	if e := model.ValidateValues(c.Fields, values); e != nil {
 		return Record{}, e
 	}
 	raw, _ := json.Marshal(values)
-	if e := quota(ctx, tx, owner, int64(len(raw))); e != nil {
+	if e := s.quota(ctx, tx, owner, int64(len(raw))); e != nil {
 		return Record{}, e
 	}
 	return scanRecord(tx.QueryRowContext(ctx, `INSERT INTO records(owner,collection_id,id,schema_revision,data,logical_bytes) VALUES($1,$2,$3,$4,$5,$6) RETURNING `+recordCols, owner, c.ID, uuid.NewString(), c.SchemaRevision, raw, len(raw)))
@@ -364,10 +376,10 @@ func (s *Store) Write(ctx context.Context, owner uuid.UUID, cid, id string, in W
 		return r, model.ErrConflict
 	}
 	if id == "" {
-		if c.RowCount >= model.MaxRows {
+		if c.RowCount >= s.limits.MaxRows {
 			return r, model.ErrLimit
 		}
-		r, e = insertRecord(ctx, tx, owner, c, in.Values)
+		r, e = s.insertRecord(ctx, tx, owner, c, in.Values)
 		if e != nil {
 			return r, e
 		}
@@ -391,7 +403,7 @@ func (s *Store) Write(ctx context.Context, owner uuid.UUID, cid, id string, in W
 			return r, e
 		}
 		if remove {
-			if e = quota(ctx, tx, owner, -int64(oldSize)); e != nil {
+			if e = s.quota(ctx, tx, owner, -int64(oldSize)); e != nil {
 				return r, e
 			}
 			_, e = tx.ExecContext(ctx, `DELETE FROM records WHERE owner=$1 AND collection_id=$2 AND id=$3`, owner, cid, id)
@@ -403,7 +415,7 @@ func (s *Store) Write(ctx context.Context, owner uuid.UUID, cid, id string, in W
 				return r, e
 			}
 			raw, _ := json.Marshal(in.Values)
-			if e = quota(ctx, tx, owner, int64(len(raw)-oldSize)); e != nil {
+			if e = s.quota(ctx, tx, owner, int64(len(raw)-oldSize)); e != nil {
 				return r, e
 			}
 			r, e = scanRecord(tx.QueryRowContext(ctx, `UPDATE records SET data=$4,logical_bytes=$5,revision=revision+1,schema_revision=$6,updated_at=clock_timestamp() WHERE owner=$1 AND collection_id=$2 AND id=$3 RETURNING `+recordCols, owner, cid, id, raw, len(raw), c.SchemaRevision))

@@ -36,9 +36,29 @@ Numbers use decimal strings: at most 18 digits total and six fractional digits,
 without exponent notation. JSON numbers remain lossless; exponent expansion is
 bounded to 1,024 and canonicalized before byte accounting. URLs are never fetched.
 
-Limits are 128 collections per owner, 64 fields, 128 choices per enum, 256 schema
-versions, 64 saved views per collection, 64 KiB per schema/record, 16 KiB per query,
-10,000 rows per collection and 100 MiB of compact logical record data per owner.
+Capacity defaults are 128 collections per owner, 10,000 rows per collection and
+100 MiB of compact logical record data per owner. Configure them at startup:
+
+| Environment variable | CLI flag | Default |
+| --- | --- | --- |
+| `MAX_ROWS` | `--max-rows` | `10000` |
+| `MAX_COLLECTIONS` | `--max-collections` | `128` |
+| `MAX_OWNER_BYTES` | `--max-owner-bytes` | `104857600` (bytes) |
+
+Missing or empty variables use the defaults; flags take precedence. Values must
+be positive decimal integers; invalid values stop startup. `MAX_ROWS` must fit
+PostgreSQL's row-count integer (at most 2,147,483,647); `MAX_OWNER_BYTES` must fit
+a signed 64-bit integer. These settings apply uniformly to every owner, including
+admins, and all replicas must use the same values. Restart/recreate the service
+after changing them. Parent Compose and Swarm use `COLLECTIONS_MAX_ROWS`,
+`COLLECTIONS_MAX_COLLECTIONS` and `COLLECTIONS_MAX_OWNER_BYTES` in their `.env`.
+Lowering limits preserves existing data: growth beyond the new limits is refused,
+while shrinking edits and deletion remain available. Exports also enforce the
+configured row/byte bounds and can fail if existing data exceeds lowered limits.
+Per-import limits and independent joined-view bounds remain separate.
+
+Other limits are 64 fields, 128 choices per enum, 256 schema versions, 64 saved
+views per collection, 64 KiB per schema/record and 16 KiB per query.
 Logical quota excludes schema history, views, receipts and PostgreSQL overhead.
 Schema rewrites above 8 MiB of rewritten values are refused. These are MVP limits,
 not an assertion that every possible operation at every limit fits every machine.

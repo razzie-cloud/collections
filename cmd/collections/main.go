@@ -53,7 +53,7 @@ func run() error {
 	if err = db.Migrate(startup, database); err != nil {
 		return logging.Wrap("migrate_postgres", err)
 	}
-	storage := store.New(database)
+	storage := store.New(database, store.Limits{MaxRows: cfg.MaxRows, MaxCollections: cfg.MaxCollections, MaxOwnerBytes: cfg.MaxOwnerBytes})
 	identity, err := gatewayidentity.New(startup, cfg.AccessGatewayURL, cfg.Origin)
 	if err != nil {
 		return logging.Wrap("gateway_identity", err)
