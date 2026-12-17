@@ -52,6 +52,7 @@ func New(cfg config.Config, s *store.Store, v *gatewayidentity.Verifier, h *heal
 		return nil, errors.New("Collections requires origin and signed identity")
 	}
 	a := &Server{cfg, s, v, h, u.Host, http.NewServeMux()}
+	a.connectionRoutes()
 	a.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/collections", 303) })
 	a.mux.HandleFunc("GET /collections", a.page)
 	a.mux.HandleFunc("GET /collections/{id}", a.page)
@@ -83,6 +84,9 @@ func (a *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
+	if strings.HasPrefix(r.URL.Path, "/connections") {
+		w.Header().Set("Referrer-Policy", "no-referrer")
+	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'")
 	if r.Host != a.host {
 		h := r.Host
@@ -467,8 +471,10 @@ type pageData struct {
 	View    *store.RelationalView  `json:"view"`
 	NewView bool                   `json:"new_view"`
 
-	Collections []store.Collection `json:"collections"`
-	Collection  *store.Collection  `json:"collection"`
+	Collections      []store.Collection `json:"collections"`
+	Collection       *store.Collection  `json:"collection"`
+	ConnectionScreen string             `json:"connection_screen,omitempty"`
+	Grants           []store.Grant      `json:"grants,omitempty"`
 }
 type view struct {
 	web.Language
@@ -476,6 +482,7 @@ type view struct {
 	User                                 identity
 	Collections                          []store.Collection
 	Views                                []store.RelationalView
+	ConnectionScreen                     string
 }
 
 func (a *Server) page(w http.ResponseWriter, r *http.Request) {
@@ -492,6 +499,20 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 	d := pageData{}
 	var e error
 	title := language(r).T("Overview")
+	if r.URL.Path == "/connections" || r.URL.Path == "/connections/new" {
+		d.ConnectionScreen = "list"
+		title = language(r).T("Connections")
+		if r.URL.Path == "/connections/new" {
+			d.ConnectionScreen = "approval"
+			title = language(r).T("Approve connection")
+		} else {
+			d.Grants, e = a.store.Grants(r.Context(), user(r).ID)
+			if e != nil {
+				a.failure(w, r, e)
+				return
+			}
+		}
+	}
 	id := r.PathValue("id")
 	d.NewView = r.URL.Path == "/views/new"
 	if vid := r.PathValue("vid"); vid != "" {
@@ -532,6 +553,7 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := json.Marshal(d)
 	v := view{Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
+	v.ConnectionScreen = d.ConnectionScreen
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"
 	var out bytes.Buffer
 	if e = web.Render(&out, v, fragment); e != nil {

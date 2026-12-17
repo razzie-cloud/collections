@@ -6,6 +6,19 @@ import (
 	"strings"
 )
 
+// ExactDecimal expands a JSON number without a floating-point conversion.
+func ExactDecimal(n json.Number) (string, error) {
+	v, e := canonicalJSON(n)
+	if e != nil {
+		return "", e
+	}
+	s := v.(json.Number).String()
+	if !Decimal(s) {
+		return "", ErrInvalid
+	}
+	return s, nil
+}
+
 // canonicalJSON bounds numbers before JSONB can expand exponents. Quotas measure
 // the compact, expanded decimal representation, never an arbitrarily short exponent.
 func canonicalJSON(v any) (any, error) {

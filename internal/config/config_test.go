@@ -69,3 +69,24 @@ func TestAuthenticatedDiscovery(t *testing.T) {
 		t.Fatalf("discovery: %q %v", got, err)
 	}
 }
+
+func TestIngestionConfig(t *testing.T) {
+	for _, tc := range []struct {
+		port, clients string
+		valid         bool
+	}{
+		{"", "", true}, {"8082", `{}`, true}, {"8082", `{"watchtower":"https://watchtower.example"}`, true},
+		{"8082", "", false}, {"", `{}`, false}, {"8080", `{}`, false}, {"0", `{}`, false}, {"65536", `{}`, false},
+		{"8082", `{"watchtower":"https://watchtower.example","watchtower":"https://other.example"}`, false},
+		{"8082", `{"watchtower":"https://watchtower.example/"}`, false}, {"8082", `{"watchtower":"https://*.example"}`, false},
+		{"8082", `{"watchtower":"https://user:pass@watchtower.example"}`, false}, {"8082", `{"other":"https://other.example"}`, false},
+	} {
+		values := validEnv()
+		values["INGEST_PORT"] = tc.port
+		values["INGEST_CLIENTS"] = tc.clients
+		c, e := Load(nil, func(k string) string { return values[k] })
+		if (e == nil) != tc.valid {
+			t.Fatalf("valid=%t got config=%t err=%v", tc.valid, c.IngestPort != "", e)
+		}
+	}
+}

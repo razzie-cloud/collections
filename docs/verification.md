@@ -96,7 +96,7 @@ start. Full Gateway sign-in/callback/sign-out and Caddy route acceptance
 were not run against an operational stack. No Swarm rollout, DNS/TLS acceptance,
 production load claim or external API acceptance is implied. The parent Caddy
 runtime regression fixture now includes the new hostname for its next authorized
-full-stack run. Charts, relationships, calculations and integrations remain deferred.
+full-stack run. Charts, relationships, calculations and additional integrations remain deferred.
 
 ## Collections layout review, 2026-12-16
 
@@ -188,3 +188,48 @@ The implementation bounds views to four distinct collections, 64 columns and
 10,000 joined rows before filtering. Query timeouts and 8 MiB buffered exports
 bound work. Pagination invalidates on source revisions. These are service limits,
 not production capacity measurements.
+
+## Manual Watchtower ingestion, 17 December 2026
+
+Migration 3, the separate private mux, approval/management UI and atomic mapping/
+append path were verified locally. Build, vet, full and race tests passed using a
+dedicated disposable PostgreSQL 17 container on loopback and Chromium via Brave.
+Runtime and Air images built locally. The existing migration compatibility test now
+explicitly rolls back to migration 1 rather than assuming only one later migration.
+The Views browser test explicitly waits for its asynchronously loaded editor before
+clicking Columns; an intermittent race-run failure exposed that missing wait.
+
+New component tests cover strict/duplicate/unknown JSON, bounded bodies and bearer
+headers, public/private route separation, invalid/wrong/expired/consumed codes,
+proof/source/owner mismatches, inactive expiry, activation replay, replacement
+predecessor revision, removed/changed registration, concurrent identical events,
+changed bytes, pause/resume, stale schema, revocation and collection deletion.
+Signed admin requests cannot approve another owner's target. Inspection/cancellation
+creates no approval or grant. Exact numbers, missing/null, native typed constants,
+precision rejection and quota failure leave no partial rows, receipts or counters.
+Ingestion receipts survive ordinary receipt expiry and record deletion; replay never
+resurrects a deleted record. Revocation removes receipts only after making the grant
+irreversibly unusable. Existing saved-view deletion protections remain tested.
+
+The parent cross-app module passed under the race detector with production handlers,
+signed loopback origins and independent pools. The browser approved price 42.75,
+currency HUF and UTC observation time, rejected an expired Gateway assertion, ran
+with a fresh assertion and retried a lost-after-commit response without a duplicate
+or another source fetch. It ages retry metadata instead of waiting a real day.
+Bilingual light/dark approval and Connections screenshots/geometry were checked at
+320, 390, 768 and 1440 pixels. Representative screenshots were visually inspected,
+including account icons, labels, consent checkbox and adjacent controls. Artifacts
+remain under `/tmp/watchtower-collections-screenshots`.
+
+Parent localization, startup/auth and ingestion interpolation checks passed; infra
+helper tests and offline custom-domain Swarm schema checks passed. Local default,
+storage-demo, broker-none and nondefault LOCAL_PORT were checked. Production settings
+remain empty. No push, publication or deployment occurred. Live Gateway SSO,
+generated Caddy routing, production TLS/network trust, load and operational restore
+remain release acceptance. Read the private-ingestion reference and coordinated
+release handoff before enabling. Additional integrations/unattended work are deferred.
+
+The requested Connections navigation placement was subsequently moved below Views,
+anchored to the sidebar bottom on desktop and last on mobile. The cross-app race
+matrix and existing Collections/Views browser suites passed after the move, as did
+localization. Updated screenshots were visually inspected in both themes.

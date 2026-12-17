@@ -14,12 +14,15 @@ import (
 
 	"github.com/razzie-cloud/collections/internal/brokerdiscovery"
 	"github.com/razzie-cloud/collections/internal/gatewayidentity"
+	"github.com/razzie-cloud/collections/internal/ingest"
 )
 
 type Config struct {
 	Port, Origin, LandingOrigin, AccessGatewayURL string
 	PostgresURI, PostgresURIFrom, PasswordFile    string
 	BrokerTokenFile, BrokerCAFile, LogLevel       string
+	IngestPort, IngestClients                     string
+	Clients                                       map[string]string
 }
 
 func Load(args []string, env func(string) string) (Config, error) {
@@ -44,6 +47,8 @@ func Load(args []string, env func(string) string) (Config, error) {
 	str(&c.BrokerTokenFile, "broker-token-file", "BROKER_TOKEN_FILE", "")
 	str(&c.BrokerCAFile, "broker-ca-file", "BROKER_CA_FILE", "")
 	str(&c.LogLevel, "log-level", "LOG_LEVEL", "INFO")
+	str(&c.IngestPort, "ingest-port", "INGEST_PORT", "")
+	str(&c.IngestClients, "ingest-clients", "INGEST_CLIENTS", "")
 
 	if err := f.Parse(args); err != nil {
 		return c, errors.New("invalid command-line configuration")
@@ -70,6 +75,25 @@ func Load(args []string, env func(string) string) (Config, error) {
 		return c, errors.New("set POSTGRES_URI or POSTGRES_URI_FROM")
 	}
 	c.LogLevel = strings.ToUpper(c.LogLevel)
+	if (c.IngestPort == "") != (c.IngestClients == "") {
+		return c, errors.New("set both INGEST_PORT and INGEST_CLIENTS")
+	}
+	if c.IngestPort != "" {
+		n, e := strconv.Atoi(c.IngestPort)
+		if e != nil || n < 1 || n > 65535 || n == p {
+			return c, errors.New("invalid INGEST_PORT")
+		}
+		if ingest.Object([]byte(c.IngestClients), &c.Clients) != nil {
+			return c, errors.New("invalid INGEST_CLIENTS")
+		}
+		seen := map[string]bool{}
+		for id, origin := range c.Clients {
+			if id != "watchtower" || !ingest.Origin(origin) || seen[strings.ToLower(origin)] {
+				return c, errors.New("invalid INGEST_CLIENTS")
+			}
+			seen[strings.ToLower(origin)] = true
+		}
+	}
 	switch c.LogLevel {
 	case "DEBUG", "INFO", "WARN", "ERROR":
 	default:

@@ -199,3 +199,83 @@ GET /views/new and /views/{id} render full pages or HTMX fragments. POST /views,
 PATCH/DELETE /views/{id}, POST /views/query and POST /views/export use strict JSON,
 verified signed identity, the existing Origin policy and no-store responses.
 No new services, database credentials or local prerequisites are required.
+
+## Private Watchtower ingestion
+
+A signed owner can approve one saved Watchtower source into an existing collection
+at `/connections/new`. This browser fragment handoff uses a random S256 proof and
+an expiring single-use code; both apps verify their own Gateway requests. No
+Gateway assertion is forwarded or stored. `/connections` remains available with
+private ingestion disabled and permits revision-checked pause/resume and confirmed
+revocation. Admins have ordinary owner scope. Mapping review starts a replacement
+pairing in Watchtower; activation atomically revokes the explicitly reviewed
+predecessor. Existing records survive revocation.
+
+`INGEST_PORT`/`--ingest-port` and `INGEST_CLIENTS`/`--ingest-clients` default to unset.
+Set both, or neither. An enabled empty JSON registry `{}` denies every producer.
+Initially the only supported registry entry is `watchtower` mapped to its exact
+public origin. The callback is fixed at `/connections/collections/callback` on
+that origin. Invalid, duplicate or partial settings fail startup without their
+values appearing in errors. The listener binds separately from SERVICE_PORT;
+both binds must succeed, and both servers drain during shutdown. It has no
+browser routes, cookies, probes, redirects, CORS or public proxy route.
+
+The private mux exposes only POST `/v1/ingest/exchange`, `/activate`, `/append`
+and `/revoke` (all paths share `/v1/ingest`). Control and response bodies are
+bounded to 8 KiB; append bodies to 128 KiB. JSON envelopes reject duplicate keys
+at any depth, unknown/case-aliased fields, trailing data, invalid UTF-8,
+compression and query parameters. Activation/append/revoke require one exact
+Bearer header. Collections stores only a SHA-256 secret digest, rechecks current
+registration and derives owner/target from the authenticated grant. Invalid,
+expired, unknown, revoked and disallowed credentials all return generic 401.
+
+Migration 3 adds approvals, grants and ingestion receipts with composite owner,
+collection and schema foreign keys. Approval codes expire after two minutes;
+inactive grants after ten. Owner writes opportunistically remove expired
+approvals and retire expired inactive grants in batches. There is a per-owner
+pending limit, a bounded private request semaphore and an exchange request rate
+cap. No autonomous network work runs.
+
+Appends lock usage, target and grant in that order. The original request digest
+and `(grant_id,event_id)` receipt survive for the entire usable grant lifetime,
+independently of record deletion and the ordinary 24-hour receipt sweep.
+Identical replay acknowledges the original commit; changed bytes return
+`event_conflict`. Only irreversible revocation or collection deletion removes
+these receipts. Schema apply atomically marks live grants stale, and previews
+list affected sources. New writes then return `schema_changed`; remapping needs
+explicit consent and a new grant. Saved-view deletion protections are preserved.
+
+Mappings target stable field IDs and use the whole selected JSON value, one
+literal top-level key, fixed six-digit UTC observation text, UTC date or a typed
+constant. At least one data mapping and every required field are mandatory.
+Missing and null remain distinct. Native types are checked with the normal
+model validator; number inputs expand exactly to decimal strings, without
+float64, rounding or truncation. Records, quotas, counts, revisions, receipts and
+statistics commit together through the existing append implementation.
+
+`204` acknowledges commit or identical replay. `409 paused` and `quota_exceeded`
+are retryable after owner action; `schema_changed` needs reconnection;
+`event_conflict` needs investigation. `422 invalid_record` includes at most twenty
+stable field IDs and generic codes, without values. Temporary errors use 429/503.
+The private API provides no record reads, updates, deletes, collection creation,
+listing or remapping.
+
+The private listener is plain HTTP. Hosts, service discovery, proxies and the
+entire network path must be trusted: observers can copy a durable bearer secret,
+and an active intermediary can change data or acknowledgements. Docker network
+membership does not authenticate a process or isolate a wildcard listener from
+other attached networks. This custom flow borrows S256 from RFC 7636 and does
+not claim OAuth compliance or the TLS protection required by RFC 6750. The
+upgrade path is verified private server TLS without changing grants or mappings.
+
+Back up the full database as secret material. Roll out compatible disabled
+binaries/migrations first, then enable Collections before Watchtower with
+consistent registries on every replica. Disable sending before disabling the
+listener. Revoke compromised grants and reconnect. After a restore keep ingestion
+off, invalidate restored grants and pending approvals, discard Watchtower's stale
+pairings/queued deliveries/credentials and reconnect before resuming. Never drop
+records or schemas to roll back the integration. A channel secret alone cannot
+check Gateway account state; disabling an account blocks new signed manual
+requests but is not immediate receiver-side grant revocation. Revoke grants
+manually when required. Schedules and unattended delivery need a separate Gateway
+eligibility and transport review.

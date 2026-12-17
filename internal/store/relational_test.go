@@ -161,7 +161,7 @@ func TestRelationalLegacyMigration(t *testing.T) {
 	write(t, s, o, c, model.Values{fs[0].ID: "Preserved"})
 	provider, e := goose.NewProvider(goose.DialectPostgres, s.DB(), os.DirFS("../db/migrations"))
 	must(t, provider, e)
-	_, e = provider.Down(t.Context())
+	_, e = provider.DownTo(t.Context(), 1)
 	must(t, 0, e)
 	id := uuid.NewString()
 	raw, _ := json.Marshal(store.Query{Columns: []string{fs[0].ID}})

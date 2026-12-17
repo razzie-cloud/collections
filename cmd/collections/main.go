@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -70,19 +71,46 @@ func run() error {
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 32 << 10, ErrorLog: logging.ServerLogger(),
 	}
+	// Bind both listeners before serving either. A private bind failure aborts
+	// startup; no partially enabled process is left accepting browser requests.
+	publicListener, err := net.Listen("tcp", cfg.Address())
+	if err != nil {
+		return logging.Wrap("serve", err)
+	}
+	defer publicListener.Close()
+	var private *http.Server
+	var privateListener net.Listener
+	if cfg.IngestPort != "" {
+		privateListener, err = net.Listen("tcp", net.JoinHostPort("", cfg.IngestPort))
+		if err != nil {
+			return logging.Wrap("ingest_bind", err)
+		}
+		defer privateListener.Close()
+		private = &http.Server{Handler: app.IngestionHandler(storage, cfg.Clients), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 8 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: logging.ServerLogger()}
+	}
 	shutdownDone := make(chan struct{})
 	go func() {
 		defer close(shutdownDone)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		if private != nil {
+			if err := private.Shutdown(shutdown); err != nil {
+				_ = private.Close()
+			}
+		}
 		if err := server.Shutdown(shutdown); err != nil {
 			slog.Warn("Graceful shutdown failed", "event", "server.shutdown_failed", "error_kind", logging.Kind(err))
 			_ = server.Close()
 		}
 	}()
 	slog.Info("Server listening", "event", "server.listening", "address", cfg.Address())
-	err = server.ListenAndServe()
+	serveErrors := make(chan error, 2)
+	go func() { serveErrors <- server.Serve(publicListener) }()
+	if private != nil {
+		go func() { serveErrors <- private.Serve(privateListener) }()
+	}
+	err = <-serveErrors
 	stop()
 	// Shutdown closes the listener before draining requests. Keep database and
 	// verifier dependencies alive until all requests finish.

@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/collections.css">
 <link rel="stylesheet" href="/static/account-header.css">
 <script defer src="/static/htmx.min.js"></script>
+<script defer src="/static/connections.js"></script>
 <script defer src="/static/collections.js"></script></head>
 <body>
 <a href="#main" class="skip">{{.T "Skip to content"}}</a>
@@ -29,7 +30,7 @@
       <nav aria-label="{{.T "Collections"}}">
         <p class="eyebrow">{{.T "Collections"}}</p>
         <ul>
-          <li><a href="/collections" hx-get="/collections" hx-target="#collections-app" hx-swap="outerHTML" {{if not .Current}}aria-current="page"{{end}}>
+          <li><a href="/collections" hx-get="/collections" hx-target="#collections-app" hx-swap="outerHTML" {{if and (not .Current) (not .ConnectionScreen)}}aria-current="page"{{end}}>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             {{.T "Overview"}}
           </a></li>
@@ -44,6 +45,7 @@
       {{range .Views}}<li><a href="/views/{{.ID}}" hx-get="/views/{{.ID}}" hx-target="#collections-app" hx-swap="outerHTML"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>{{.Name}}</span></a></li>{{end}}
       <li><a href="/views/new" hx-get="/views/new" hx-target="#collections-app" hx-swap="outerHTML">{{.T "New view"}}</a></li>
       </ul></nav>
+      <nav class="sidebar-connections" aria-label="{{.T "Connections"}}"><ul><li><a href="/connections" hx-get="/connections" hx-target="#collections-app" hx-swap="outerHTML">{{.T "Connections"}}</a></li></ul></nav>
     </aside>
     <main id="main" class="workspace" tabindex="-1">
       <div id="feedback" role="status" aria-live="polite"></div>

@@ -296,3 +296,20 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:1rem; max-height:280
 .relational #heading-actions .secondary span { position:static; width:auto; height:auto; clip-path:none; overflow:visible; }
 .view-editor-footer>button { margin:0; }
 .view-mobile select:last-child { color:var(--nav-ink); background-color:var(--nav-active); border-color:transparent; font-weight:600; }
+
+.connection-approval { max-width: 48rem; }
+.connection-approval fieldset { border: 1px solid var(--pico-muted-border-color); border-radius: .5rem; padding: 1rem; margin: 0 0 1rem; min-width: 0; }
+.connection-approval legend { padding-inline: .35rem; font-weight: 600; overflow-wrap: anywhere; }
+.connection-approval label:has(input[type=checkbox]) { display: flex; align-items: flex-start; gap: .6rem; }
+.connection-approval label input[type=checkbox] { flex: 0 0 auto; margin: .25rem 0 0; }
+.connection-panel { overflow-wrap: anywhere; }
+.connection-panel .toolbar { align-items: center; }
+.connection-panel .toolbar > * { margin: 0; }
+.connection-approval label { display: block; margin-bottom: .8rem; }
+.connection-approval label > :is(input, select) { margin-top: .35rem; }
+.connection-approval fieldset small { display: block; margin-top: .3rem; }
+
+.sidebar .sidebar-connections { margin-top: auto; order: 1; }
+@media (max-width:760px) {
+  .sidebar:has(.view-mobile) .sidebar-connections { display: block; }
+}

@@ -7,7 +7,7 @@ read the parent's `docs/collections-release.md` before publishing anything.
 - PostgreSQL is authoritative for collections, immutable schemas, records, views,
   usage and retry receipts. Back up the entire database, including Goose state.
   Append migrations after release. No Redis, S3, queue or shared/public routes.
-- Every application request verifies signed Gateway identity. Every dependent key
+- Every browser application request verifies signed Gateway identity. Every dependent key
   and SQL lookup includes owner and collection. Admins remain ordinary owners.
   Preserve exact host/Origin checks, private probes, bounded bodies and no-store.
 - Lock owner usage before collection, then record/view, using one transaction.
@@ -37,3 +37,12 @@ read the parent's `docs/collections-release.md` before publishing anything.
   Never test against real accounts, databases or an operational Swarm.
 - Parent orchestration stays in the parent and Swarm code in infra. Publishing,
   pushing, tags and deployment require separate authorization.
+
+The optional ingestion listener has its own mux and channel-secret authorization;
+never mount it on SERVICE_PORT or add a proxy route. Read docs/reference.md's private
+Watchtower contract. Only credential resolution is global; derive owner/target then
+lock usage, sorted collections and grants. Reuse appendRows/model validation and
+keep ingestion receipts independent of 24-hour browser receipts and record deletion.
+Schema apply stales grants atomically. Revocation/management must work with ingestion
+disabled. The plain HTTP limitation and restore/reconnect procedure are intentional;
+do not add background network work or claim OAuth compliance.

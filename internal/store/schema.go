@@ -23,6 +23,7 @@ type SchemaPreview struct {
 	BackfilledValues int           `json:"backfilled_values"`
 	BrokenViews      []string      `json:"broken_views"`
 	Digest           string        `json:"digest"`
+	AffectedSources  []Grant       `json:"affected_sources"`
 }
 type rewrite struct {
 	ID      string
@@ -32,6 +33,23 @@ type rewrite struct {
 
 func planSchema(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, in SchemaChange) (SchemaPreview, []rewrite, error) {
 	p := SchemaPreview{Before: c.Fields, After: in.Fields, BrokenViews: []string{}}
+	grants, err := tx.QueryContext(ctx, `SELECT `+grantColumns+` FROM ingest_grants g JOIN collections c ON(c.owner,c.id)=(g.owner,g.collection_id) WHERE g.owner=$1 AND g.collection_id=$2 AND g.status IN ('active','paused','stale') ORDER BY g.id`, owner, c.ID)
+	if err != nil {
+		return p, nil, err
+	}
+	for grants.Next() {
+		g, e := scanGrant(grants)
+		if e != nil {
+			grants.Close()
+			return p, nil, e
+		}
+		p.AffectedSources = append(p.AffectedSources, g)
+	}
+	err = grants.Err()
+	grants.Close()
+	if err != nil {
+		return p, nil, err
+	}
 	if !same(c, in.Revisions) {
 		return p, nil, model.ErrConflict
 	}
@@ -123,7 +141,8 @@ func planSchema(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, 
 		Fields            []model.Field
 		Backfill          model.Values
 		Affected, Removed int
-	}{c.ID, Revisions{Revision: c.Revision, SchemaRevision: c.SchemaRevision, DataRevision: c.DataRevision}, in.Fields, in.Backfill, p.AffectedRows, p.RemovedValues})
+		Sources           []Grant
+	}{c.ID, Revisions{Revision: c.Revision, SchemaRevision: c.SchemaRevision, DataRevision: c.DataRevision}, in.Fields, in.Backfill, p.AffectedRows, p.RemovedValues, p.AffectedSources})
 	return p, changes, nil
 }
 func (s *Store) PreviewSchema(ctx context.Context, owner uuid.UUID, id string, in SchemaChange) (SchemaPreview, error) {
@@ -189,6 +208,9 @@ func (s *Store) ApplySchema(ctx context.Context, owner uuid.UUID, id string, in 
 		return c, e
 	}
 	if _, e = tx.ExecContext(ctx, `UPDATE collections SET revision=revision+1,schema_revision=$3,data_revision=data_revision+$4,updated_at=clock_timestamp() WHERE owner=$1 AND id=$2`, owner, id, c.SchemaRevision, len(changes)); e != nil {
+		return c, e
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE ingest_grants SET status='stale',revision=revision+1 WHERE owner=$1 AND collection_id=$2 AND status IN ('active','paused','stale')`, owner, id); e != nil {
 		return c, e
 	}
 	c.Fields = in.Fields
