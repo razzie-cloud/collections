@@ -2,6 +2,7 @@
 package transfer
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/csv"
@@ -15,8 +16,8 @@ import (
 	"github.com/razzie-cloud/collections/internal/model"
 )
 
-const MaxUpload = 5 << 20
-const MaxImportRows = 1000
+const SampleRows = 10
+const BatchSize = 128
 const Unset = `\N`
 const Null = `\0`
 
@@ -50,81 +51,172 @@ func Parse(raw []byte, format string, fields []model.Field, mapping map[string]s
 	return parse(raw, format, fields, mapping, false)
 }
 
-func parse(raw []byte, format string, fields []model.Field, mapping map[string]string, infer bool) ([]model.Values, Preview, error) {
-	p := Preview{FileDigest: FileDigest(raw), Errors: []RowError{}, Sample: []model.Values{}, Valid: true}
-	if len(raw) > MaxUpload {
-		return nil, p, model.ErrLimit
-	}
-	if !utf8.Valid(raw) {
-		return nil, p, model.ErrInvalid
-	}
-	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	var source []model.Values
-	var headers []string
-	var old []model.Field
-	switch format {
-	case "json":
-		var e error
-		source, old, e = readJSON(raw)
-		if failure, ok := e.(rowFailure); ok {
-			p.Valid = false
-			p.Rows = failure.row
-			p.Errors = append(p.Errors, RowError{failure.row, model.FieldErrors{"": "This JSON row must be an object."}})
-			return nil, p, nil
-		}
-		if e != nil {
-			return nil, p, e
-		}
+// Reader holds the input cursor and the mapping inferred from the first batch.
+type Reader struct {
+	csv                   *csv.Reader
+	json                  *json.Decoder
+	limit                 *io.LimitedReader
+	headers               []string
+	fields, old           []model.Field
+	mapping               map[string]string
+	envelope, infer, done bool
+	count                 int
+}
 
+func Open(input io.Reader, format string, fields []model.Field, mapping map[string]string, infer bool) (*Reader, error) {
+	r := &Reader{fields: fields, mapping: mapping, infer: infer}
+	// Bound read-ahead even for an unterminated quoted field or JSON object.
+	r.limit = &io.LimitedReader{R: input, N: 2 << 20}
+	b := bufio.NewReader(r.limit)
+	if prefix, _ := b.Peek(3); bytes.Equal(prefix, []byte{0xef, 0xbb, 0xbf}) {
+		b.Discard(3)
+	}
+	switch format {
 	case "csv":
-		r := csv.NewReader(bytes.NewReader(raw))
-		var e error
-		headers, e = r.Read()
-		if e != nil {
-			return nil, p, model.ErrInvalid
-		}
-		if len(headers) > 64 {
-			return nil, p, model.ErrInvalid
+		r.csv = csv.NewReader(b)
+		var err error
+		r.headers, err = r.csv.Read()
+		if err != nil || len(r.headers) > 64 {
+			return nil, model.ErrInvalid
 		}
 		seen := map[string]bool{}
-		for _, h := range headers {
-			if h == "" || seen[h] {
-				return nil, p, model.ErrInvalid
+		for _, h := range r.headers {
+			if h == "" || seen[h] || !utf8.ValidString(h) {
+				return nil, model.ErrInvalid
 			}
 			seen[h] = true
 		}
-		for {
-			row, e := r.Read()
-			if e == io.EOF {
-				break
-			}
-			if e != nil {
-				p.Valid = false
-				p.Rows = len(source) + 1
-				row := len(source) + 1
-				if parse, ok := e.(*csv.ParseError); ok {
-					row = max(1, parse.Line-1)
+	case "json":
+		d := json.NewDecoder(b)
+		r.json = d
+		d.UseNumber()
+		tok, err := d.Token()
+		if tok == json.Delim('{') {
+			r.envelope = true
+			key, _ := d.Token()
+			if key == "schema" {
+				var raw json.RawMessage
+				if d.Decode(&raw) != nil || len(raw) > model.MaxSchema || model.Decode(raw, &r.old) != nil || model.ValidateSchema(r.old) != nil {
+					return nil, model.ErrInvalid
 				}
-				p.Errors = append(p.Errors, RowError{row, model.FieldErrors{"": "This CSV row is malformed."}})
-				return nil, p, nil
+				key, _ = d.Token()
 			}
-			v := model.Values{}
-			for i, k := range headers {
-				v[k] = row[i]
+			if key != "records" {
+				return nil, model.ErrInvalid
 			}
-			source = append(source, v)
-			if len(source) > MaxImportRows {
-				return nil, p, model.ErrLimit
-			}
+			tok, err = d.Token()
+		}
+		if err != nil || tok != json.Delim('[') {
+			return nil, model.ErrInvalid
 		}
 	default:
-		return nil, p, model.ErrInvalid
+		return nil, model.ErrInvalid
+	}
+	return r, nil
+}
+
+func (r *Reader) next() (model.Values, error) {
+	r.limit.N = 2 << 20
+	if r.csv != nil {
+		row, err := r.csv.Read()
+		if r.limit.N == 0 {
+			return nil, model.ErrLimit
+		}
+		if err != nil {
+			return nil, err
+		}
+		v := model.Values{}
+		for i, k := range r.headers {
+			if !utf8.ValidString(row[i]) {
+				return nil, model.ErrInvalid
+			}
+			v[k] = row[i]
+		}
+		return v, nil
+	}
+	d := r.json
+	if !d.More() {
+		if tok, e := d.Token(); e != nil || tok != json.Delim(']') {
+			return nil, model.ErrInvalid
+		}
+		if r.envelope {
+			if tok, e := d.Token(); e != nil || tok != json.Delim('}') {
+				return nil, model.ErrInvalid
+			}
+		}
+		if _, e := d.Token(); e != io.EOF || r.limit.N == 0 {
+			return nil, model.ErrInvalid
+		}
+		return nil, io.EOF
+	}
+	var raw json.RawMessage
+	if d.Decode(&raw) != nil {
+		return nil, model.ErrInvalid
+	}
+	if len(raw) > model.MaxRecord {
+		return nil, model.ErrLimit
+	}
+	var v model.Values
+	if model.Decode(raw, &v) != nil || v == nil {
+		return nil, rowFailure{r.count + 1}
+	}
+	return v, nil
+}
+
+// Batch returns at most ten records initially, then fixed-size batches.
+func (r *Reader) Batch() ([]model.Values, Preview, error) {
+	p := Preview{Errors: []RowError{}, Sample: []model.Values{}, Valid: true}
+	if r.done {
+		return nil, p, io.EOF
+	}
+	start := r.count
+	first := start == 0
+	size := BatchSize
+	if first {
+		size = SampleRows
+	}
+	fields, mapping, old, headers, infer := r.fields, r.mapping, r.old, r.headers, r.infer
+	format := "json"
+	if r.csv != nil {
+		format = "csv"
+	}
+	var offset int64
+	if r.csv != nil {
+		offset = r.csv.InputOffset()
+	}
+	var source []model.Values
+	for len(source) < size {
+		v, err := r.next()
+		if err == io.EOF {
+			r.done = true
+			break
+		}
+		if err != nil {
+			msg := "This JSON row must be an object."
+			switch err.(type) {
+			case *csv.ParseError:
+				msg = "This CSV row is malformed."
+			case rowFailure:
+			default:
+				return nil, p, err
+			}
+			p.Valid = false
+			p.Rows = r.count + 1
+			p.Errors = append(p.Errors, RowError{p.Rows, model.FieldErrors{"": msg}})
+			return nil, p, nil
+		}
+		source = append(source, v)
+		r.count++
+		// Ignored CSV columns can be much larger than the mapped record.
+		if !first && r.csv != nil && r.csv.InputOffset()-offset >= 4<<20 {
+			break
+		}
 	}
 	if len(source) == 0 {
-		return nil, p, model.ErrInvalid
-	}
-	if len(source) > MaxImportRows {
-		return nil, p, model.ErrLimit
+		if first {
+			return nil, p, model.ErrInvalid
+		}
+		return nil, p, io.EOF
 	}
 	keys := map[string]bool{}
 	for _, row := range source {
@@ -139,7 +231,7 @@ func parse(raw []byte, format string, fields []model.Field, mapping map[string]s
 		return nil, p, model.ErrInvalid
 	}
 	sort.Strings(p.Keys)
-	if infer {
+	if infer && first {
 		if format == "csv" {
 			p.Keys = headers
 		}
@@ -155,6 +247,7 @@ func parse(raw []byte, format string, fields []model.Field, mapping map[string]s
 			}
 		}
 	}
+	r.fields, r.mapping = fields, mapping
 	for key, id := range mapping {
 		if !model.Text(key, 100, true) {
 			return nil, p, model.ErrInvalid
@@ -203,6 +296,12 @@ func parse(raw []byte, format string, fields []model.Field, mapping map[string]s
 			if _, exists := values[f.ID]; exists {
 				errs[f.ID] = "Two input columns map to the same field."
 				continue
+			}
+			if infer && len(old) == 0 && format == "json" && f.Type == "text" && val != nil {
+				if _, ok := val.(string); !ok {
+					raw, _ := json.Marshal(val)
+					val = string(raw)
+				}
 			}
 			if format == "csv" {
 				text := val.(string)
@@ -268,15 +367,15 @@ func parse(raw []byte, format string, fields []model.Field, mapping map[string]s
 		if len(errs) > 0 {
 			p.Valid = false
 			if len(p.Errors) < 20 {
-				p.Errors = append(p.Errors, RowError{i + 1, errs})
+				p.Errors = append(p.Errors, RowError{start + i + 1, errs})
 			}
 		}
 		out = append(out, values)
-		if len(p.Sample) < 5 {
+		if first {
 			p.Sample = append(p.Sample, values)
 		}
 	}
-	p.Rows = len(out)
+	p.Rows = start + len(out)
 	return out, p, nil
 }
 func CSVValue(f model.Field, v any, present bool) string {
@@ -299,84 +398,23 @@ func CSVValue(f model.Field, v any, present bool) string {
 	return s
 }
 
-// Read at most 1,000 row objects even if an upload contains millions of tiny values.
-func readJSON(raw []byte) ([]model.Values, []model.Field, error) {
-	if e := model.CheckJSON(raw); e != nil {
-		return nil, nil, e
+func parse(raw []byte, format string, fields []model.Field, mapping map[string]string, infer bool) ([]model.Values, Preview, error) {
+	r, e := Open(bytes.NewReader(raw), format, fields, mapping, infer)
+	if e != nil {
+		return nil, Preview{}, e
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	var records []model.Values
-	var fields []model.Field
-	readRows := func() error {
-		token, e := d.Token()
-		if e != nil || token != json.Delim('[') {
-			return model.ErrInvalid
+	rows, p, e := r.Batch()
+	p.FileDigest = FileDigest(raw)
+	for e == nil && p.Valid {
+		batch, next, err := r.Batch()
+		if err == io.EOF {
+			break
 		}
-		for d.More() {
-			if len(records) >= MaxImportRows {
-				return model.ErrLimit
-			}
-			var row json.RawMessage
-			if e = d.Decode(&row); e != nil {
-				return model.ErrInvalid
-			}
-			if len(row) > model.MaxRecord {
-				return model.ErrLimit
-			}
-			var v model.Values
-			if e = model.Decode(row, &v); e != nil || v == nil {
-				return rowFailure{len(records) + 1}
-			}
-			records = append(records, v)
+		if err != nil || !next.Valid {
+			return nil, next, err
 		}
-		_, e = d.Token()
-		return e
+		rows = append(rows, batch...)
+		p.Rows = next.Rows
 	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return nil, nil, model.ErrInvalid
-	}
-	if trimmed[0] == '[' {
-		if e := readRows(); e != nil {
-			return nil, nil, e
-		}
-	} else {
-		token, e := d.Token()
-		if e != nil || token != json.Delim('{') {
-			return nil, nil, model.ErrInvalid
-		}
-		for d.More() {
-			token, e := d.Token()
-			if e != nil {
-				return nil, nil, model.ErrInvalid
-			}
-			switch token {
-			case "schema":
-				var schema json.RawMessage
-				if e = d.Decode(&schema); e != nil {
-					return nil, nil, model.ErrInvalid
-				}
-				if len(schema) > model.MaxSchema {
-					return nil, nil, model.ErrLimit
-				}
-				if e = model.Decode(schema, &fields); e != nil {
-					return nil, nil, e
-				}
-				if e = model.ValidateSchema(fields); e != nil {
-					return nil, nil, e
-				}
-			case "records":
-				if e = readRows(); e != nil {
-					return nil, nil, e
-				}
-			default:
-				return nil, nil, model.ErrInvalid
-			}
-		}
-		if _, e = d.Token(); e != nil {
-			return nil, nil, model.ErrInvalid
-		}
-	}
-	return records, fields, nil
+	return rows, p, e
 }

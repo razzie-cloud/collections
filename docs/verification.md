@@ -274,3 +274,24 @@ was not exercised.
   exports into Swarm container configuration. Operator environments were untouched.
 - Production image built locally as `razcloud-collections:limits-validation`.
   No publication, push or deployment was performed.
+
+## Streaming imports
+
+Go build, vet, full and race tests passed with disposable loopback PostgreSQL 17
+and Brave. Parent localization checks and the local Docker build passed.
+The browser suite measured the ten-record CSV request with quoted newlines,
+created 1,001 records from JSON and exercised append. Progress screenshots
+use a simulated 40% upload event. Inspected preview and progress in English
+and Hungarian, light and dark, at mobile, tablet and desktop widths.
+Transfer tests covered CSV over 5 MiB and malformed JSON after the sample.
+Database tests verified rollback at row 1,010, retry identity and changed
+content following an identical prefix. No live proxy or production load test.
+
+## Owner quota for imports
+
+Build, vet, full and race tests passed with disposable PostgreSQL 17 and Brave.
+Preview and apply accepted a file exactly at a configured 128-byte owner quota
+and rejected one extra byte. The multipart overhead was excluded. Existing
+cross-collection quota and rollback tests passed. Inspected preview screenshots
+at mobile, tablet and desktop widths in both themes and languages. Parent
+localization checks and the local Docker image build passed.

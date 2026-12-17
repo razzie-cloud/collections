@@ -55,7 +55,7 @@ after changing them. Parent Compose and Swarm use `COLLECTIONS_MAX_ROWS`,
 Lowering limits preserves existing data: growth beyond the new limits is refused,
 while shrinking edits and deletion remain available. Exports also enforce the
 configured row/byte bounds and can fail if existing data exceeds lowered limits.
-Per-import limits and independent joined-view bounds remain separate.
+There is no per-upload row cap. Joined views retain their independent bounds.
 
 Other limits are 64 fields, 128 choices per enum, 256 schema versions, 64 saved
 views per collection, 64 KiB per schema/record and 16 KiB per query.
@@ -83,10 +83,10 @@ bind owner, collection, query and current schema. Concurrent edits may move rows
 between pages. Selected columns alone leave the query boundary.
 
 Overview offers **Create from file** alongside manual creation. Choose a CSV with
-headers, a JSON array of objects or a Collections JSON export. Review up to five
+headers, a JSON array of objects or a Collections JSON export. Review up to ten
 sample rows, the inferred types and the editable filename-based name. At least
 one record is required. CSV keeps header order. JSON arrays use the sorted union
-of keys across all rows. Inferred fields are optional. Missing and null values
+of keys in the sample. Later rows must match that schema. Inferred fields are optional. Missing and null values
 do not determine types. Empty CSV strings count as text. CSV recognizes exact
 decimals and lowercase true/false. JSON uses native booleans, numbers and nested
 objects/arrays. Both recognize ISO dates and HTTP(S) URLs. Mixed columns, numeric
@@ -95,18 +95,31 @@ Collections exports retain field order, types, required flags and enum labels
 with fresh field and choice IDs.
 
 POST to `/collections/new/import/preview` and `/collections/new/import/apply`
-uses the same multipart limits as append. Apply checks the file digest, repeats
+uses the same multipart limits as append. Apply verifies the sample digest, repeats
 inference and validation, then writes the schema, records, usage and retry receipt
 in one transaction. Retry identity includes the name, format and file digest.
 
-Both creation and append accept at most 1,000 rows from a UTF-8
-CSV/header file, JSON array, or the JSON export envelope. Maximum file size is
-5 MiB. For append, mapping is source header/key to field UUID; an explicit empty target ignores
+For both creation and append, the browser sends only the prefix through the
+tenth logical record for preview (including any CSV header). Quoted line breaks
+stay within a record. Confirming sends the full UTF-8 file.
+Both requests use `MAX_OWNER_BYTES` for the file itself, excluding multipart
+overhead. The stored JSON must fit the owner's remaining quota across all
+collections. File size and stored size can differ, and only the stored records
+count toward usage. The progress bar shows bytes uploaded and
+switches to an indeterminate indicator during database work. The server allows
+ten minutes for apply. Provide writable temporary space for concurrent uploads.
+Each upload streams into a private temporary file, removed when the request
+ends. Before taking database locks, Collections checks the reviewed prefix
+using `preview_bytes` and `file_digest` and hashes the entire file for retries.
+The first ten rows establish the mapping. Further inserts use batches of up to
+128 records in the same transaction. Collection and owner quotas still apply.
+
+For append, mapping is source header/key to field UUID; an explicit empty target ignores
 that column. Defaults match IDs/labels. Envelope schema IDs and enum IDs are hints:
 they map to current labels/choices and never select an owner, ID or overwrite.
-Preview returns keys, five samples and at most twenty row/field errors. Malformed
-CSV identifies the failing row. Apply resubmits the same bytes, file digest,
-mapping, schema revision and request UUID, and validates all rows again under lock.
+Preview returns keys, up to ten samples and row errors. Apply validates
+the whole input and reports errors from the first failing batch with absolute
+record numbers. Retry with the same file, mapping, schema revision and request UUID.
 The entire import rolls back on any error or quota failure.
 
 CSV `\N` means absent and `\0` means null; double a leading backslash for literal
@@ -118,7 +131,7 @@ for exact transfer. JSON exports contain `{schema:[...],records:[{fieldID:value}
 Structured JSON numbers remain exact through the browser editor and transfer.
 Exports stream a filtered or whole set from a bounded repeatable-read snapshot,
 with attachment/no-store headers. A failed stream is aborted; discard incomplete
-files. Exported sets above the import cap need to be split before reimport.
+files. Keep the schema before records in a Collections JSON export.
 
 ## Browser and HTTP
 

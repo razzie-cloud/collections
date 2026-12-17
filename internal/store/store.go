@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/razzie-cloud/collections/internal/model"
+	"github.com/razzie-cloud/collections/internal/transfer"
 )
 
 type Collection struct {
@@ -200,10 +201,10 @@ type Create struct {
 }
 
 func (s *Store) Create(ctx context.Context, owner uuid.UUID, in Create) (Collection, error) {
-	return s.create(ctx, owner, in, nil, "collection", model.Digest(in))
+	return s.create(ctx, owner, in, nil, nil, "collection", model.Digest(in))
 }
 
-func (s *Store) create(ctx context.Context, owner uuid.UUID, in Create, rows []model.Values, op, digest string) (Collection, error) {
+func (s *Store) create(ctx context.Context, owner uuid.UUID, in Create, reader *transfer.Reader, rows []model.Values, op, digest string) (Collection, error) {
 	var c Collection
 	if !model.Text(in.Name, 100, true) || strings.TrimSpace(in.Name) != in.Name {
 		return c, model.ErrInvalid
@@ -236,7 +237,7 @@ func (s *Store) create(ctx context.Context, owner uuid.UUID, in Create, rows []m
 		return c, e
 	}
 	if len(rows) > 0 {
-		result, err := s.appendRows(ctx, tx, owner, c, rows)
+		result, err := s.appendFile(ctx, tx, owner, c, reader, rows)
 		if err != nil {
 			return c, err
 		}

@@ -4,7 +4,9 @@ package app
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
@@ -19,10 +21,12 @@ import (
 	"github.com/razzie-cloud/collections/internal/web"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -105,12 +109,19 @@ func (a *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		web.ServeStatic(w, r)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	_, pattern := a.mux.Handler(r)
+	timeout := 15 * time.Second
+	if strings.HasSuffix(pattern, "/import/{action}") && strings.HasSuffix(r.URL.Path, "/apply") {
+		timeout = 10 * time.Minute
+		rc := http.NewResponseController(w)
+		_ = rc.SetReadDeadline(time.Now().Add(timeout))
+		_ = rc.SetWriteDeadline(time.Now().Add(timeout))
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
 	r = r.WithContext(ctx)
 	w.Header().Set("Content-Language", language(r).Tag())
 	w.Header().Set("Vary", "Accept-Language")
-	_, pattern := a.mux.Handler(r)
 	logging.SetRoute(ctx, pattern)
 	if a.verifier.Verify(r, false) != nil {
 		w.Header().Set("HX-Refresh", "true")
@@ -129,7 +140,9 @@ func (a *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		limit := int64(512 << 10)
 		if strings.Contains(pattern, "/import/") {
-			limit = transfer.MaxUpload + (128 << 10)
+			// Allow multipart framing and metadata separately from file bytes.
+			const overhead = 128 << 10
+			limit = min(a.store.MaxOwnerBytes(), math.MaxInt64-overhead) + overhead
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
@@ -292,13 +305,31 @@ func (a *Server) writeView(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, v)
 }
+func sample(file io.Reader, digest, format string, fields []model.Field, mapping map[string]string, infer bool) (transfer.Preview, error) {
+	reader, e := transfer.Open(file, format, fields, mapping, infer)
+	if e != nil {
+		return transfer.Preview{}, e
+	}
+	_, p, e := reader.Batch()
+	p.FileDigest = digest
+	return p, e
+}
+
 func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 	mr, e := r.MultipartReader()
 	if e != nil {
 		a.failure(w, r, model.ErrInvalid)
 		return
 	}
-	var raw, meta []byte
+	var meta []byte
+	var digest string
+	file, e := os.CreateTemp("", "collections-import-*")
+	if e != nil {
+		a.failure(w, r, e)
+		return
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
 	seen := map[string]bool{}
 	for {
 		p, e := mr.NextPart()
@@ -315,23 +346,37 @@ func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seen[name] = true
-		limit := int64(64 << 10)
 		if name == "file" {
-			limit = transfer.MaxUpload
+			var dst io.Writer = file
+			h := sha256.New()
+			if r.PathValue("action") == "preview" {
+				dst = io.MultiWriter(file, h)
+			}
+			n, err := io.Copy(dst, io.LimitReader(p, min(a.store.MaxOwnerBytes(), math.MaxInt64-1)+1))
+			if err != nil {
+				a.failure(w, r, err)
+				return
+			}
+			if n > a.store.MaxOwnerBytes() {
+				a.error(w, r, 413, "The request is too large.", nil)
+				return
+			}
+			if _, err = file.Seek(0, io.SeekStart); err != nil {
+				a.failure(w, r, err)
+				return
+			}
+			digest = hex.EncodeToString(h.Sum(nil))
+			continue
 		}
-		b, e := io.ReadAll(io.LimitReader(p, limit+1))
+		const limit = 64 << 10
+		meta, e = io.ReadAll(io.LimitReader(p, limit+1))
 		if e != nil {
 			a.failure(w, r, e)
 			return
 		}
-		if int64(len(b)) > limit {
+		if len(meta) > limit {
 			a.error(w, r, 413, "The request is too large.", nil)
 			return
-		}
-		if name == "file" {
-			raw = b
-		} else {
-			meta = b
 		}
 	}
 	if !seen["file"] || !seen["metadata"] {
@@ -339,7 +384,7 @@ func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PathValue("id") == "" {
-		a.createFromFile(w, r, meta, raw)
+		a.createFromFile(w, r, meta, digest, file)
 		return
 	}
 	var in store.Import
@@ -348,7 +393,7 @@ func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.PathValue("action") == "apply" {
-		result, e := a.store.Import(r.Context(), user(r).ID, r.PathValue("id"), in, raw)
+		result, e := a.store.ImportFile(r.Context(), user(r).ID, r.PathValue("id"), in, file)
 		if e != nil {
 			a.failure(w, r, e)
 			return
@@ -369,7 +414,7 @@ func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 		a.failure(w, r, model.ErrConflict)
 		return
 	}
-	_, p, e := transfer.Parse(raw, in.Format, c.Fields, in.Mapping)
+	p, e := sample(file, digest, in.Format, c.Fields, in.Mapping, false)
 	if e != nil {
 		a.failure(w, r, e)
 		return
@@ -377,7 +422,7 @@ func (a *Server) importData(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, localizePreview(p, language(r)))
 }
 
-func (a *Server) createFromFile(w http.ResponseWriter, r *http.Request, meta, raw []byte) {
+func (a *Server) createFromFile(w http.ResponseWriter, r *http.Request, meta []byte, digest string, file *os.File) {
 	var in store.CreateImport
 	if model.Decode(meta, &in) != nil {
 		a.failure(w, r, model.ErrInvalid)
@@ -385,7 +430,7 @@ func (a *Server) createFromFile(w http.ResponseWriter, r *http.Request, meta, ra
 	}
 	switch r.PathValue("action") {
 	case "preview":
-		_, p, e := transfer.Infer(raw, in.Format)
+		p, e := sample(file, digest, in.Format, nil, nil, true)
 		if errors.Is(e, model.ErrInvalid) {
 			a.error(w, r, 422, "Check the file format. Use distinct, nonempty field names and include at least one record.", nil)
 			return
@@ -404,7 +449,7 @@ func (a *Server) createFromFile(w http.ResponseWriter, r *http.Request, meta, ra
 		}
 		reply(w, 200, localizePreview(p, language(r)))
 	case "apply":
-		c, e := a.store.CreateFromFile(r.Context(), user(r).ID, in, raw)
+		c, e := a.store.CreateFromUpload(r.Context(), user(r).ID, in, file)
 		if e != nil {
 			a.failure(w, r, e)
 			return
@@ -477,6 +522,7 @@ type pageData struct {
 	Grants           []store.Grant      `json:"grants,omitempty"`
 }
 type view struct {
+	MaxOwnerBytes int64
 	web.Language
 	Title, State, Home, Account, Current string
 	User                                 identity
@@ -553,7 +599,7 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := json.Marshal(d)
-	v := view{Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
+	v := view{MaxOwnerBytes: a.store.MaxOwnerBytes(), Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
 	v.Overview = id == "" && d.View == nil && !d.NewView && d.ConnectionScreen == ""
 	v.ConnectionScreen = d.ConnectionScreen
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"

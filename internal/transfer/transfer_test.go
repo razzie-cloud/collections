@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"github.com/google/uuid"
 	"github.com/razzie-cloud/collections/internal/model"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -62,7 +64,7 @@ func TestBoundedJSONRowsAndEnvelopeMapping(t *testing.T) {
 		rows1001 = append(rows1001, model.Values{})
 	}
 	raw, _ := json.Marshal(rows1001)
-	if _, _, e := Parse(raw, "json", []model.Field{f}, nil); e == nil {
+	if rows, p, e := Parse(raw, "json", []model.Field{f}, nil); e != nil || len(rows) != 1001 || len(p.Sample) != 10 {
 		t.Fatal("row bound")
 	}
 }
@@ -121,6 +123,49 @@ func TestInferJSON(t *testing.T) {
 	for _, bad := range []string{`[]`, `[{}]`, `[{"a":1,"a":2}]`, `[{"a":1},null]`, `[{" a":1,"a":2}]`} {
 		if _, p, e := Infer([]byte(bad), "json"); e == nil && p.Valid {
 			t.Fatal(bad)
+		}
+	}
+}
+
+func TestLargeCSVStream(t *testing.T) {
+	input := strings.NewReader("Text\n" + strings.Repeat(strings.Repeat("x", 6000)+"\n", 1100))
+	reader, err := Open(input, "csv", nil, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, p, err := reader.Batch()
+	if err != nil || !p.Valid || len(rows) != 10 || input.Len() < 5<<20 {
+		t.Fatal("preview consumed too much input", err)
+	}
+	count := len(rows)
+	for {
+		batch, p, err := reader.Batch()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || !p.Valid || len(batch) > BatchSize {
+			t.Fatal("invalid batch", err)
+		}
+		count += len(batch)
+	}
+	if count != 1100 {
+		t.Fatal(count)
+	}
+}
+
+func TestJSONPreviewStopsBeforeInvalidTail(t *testing.T) {
+	sample := "[" + strings.Repeat(`{"n":1},`, 9) + `{"n":1}`
+	for _, tail := range []string{"", "] trailing", `,{"n":2,"n":3}]`, `,{"n":"bad"}]`} {
+		reader, err := Open(strings.NewReader(sample+tail), "json", nil, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, p, err := reader.Batch()
+		if err != nil || !p.Valid || len(p.Sample) != 10 {
+			t.Fatal(p, err)
+		}
+		if _, p, err = reader.Batch(); err == io.EOF || err == nil && p.Valid {
+			t.Fatal("accepted invalid tail", tail)
 		}
 	}
 }

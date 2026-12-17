@@ -133,15 +133,28 @@ func TestBrowserCollections(t *testing.T) {
 					b.Escape()
 					run(`await clickT('Create from file');
                       const file=el('#editor input[type=file]'),dt=new DataTransfer();
-                      dt.items.add(new File(['Device,Capacity,Active\nPhone,72,true\nTablet,81,false\n'],'Readings.csv'));
+                      const fetchFile=window.fetch;
+                      window.fetch=(url,options)=>{window.sampleSize=options.body.get('file').size;window.fetch=fetchFile;return fetchFile(url,options);};
+                      dt.items.add(new File(['Device,Capacity,Active\n'+'"Phone\nmodel",72,true\nTablet,81,false\n'.repeat(6)],'Readings.csv'));
                       file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));
                       await wait(()=>!el('#editor-actions [type=submit]').disabled);
                       assert(el('#editor input[type=text]').value==='Readings','filename');
+                      assert(sampleSize===new Blob(['Device,Capacity,Active\n'+'"Phone\nmodel",72,true\nTablet,81,false\n'.repeat(5)]).size,'only sample uploaded');
+                      assert(document.querySelectorAll('.preview-table tbody tr').length===10,'ten logical rows');
                       assert(el('.preview-table').textContent.includes(tr('Number')),'numeric preview');
                       assert(el('#editor-form').scrollWidth===el('#editor-form').clientWidth,'file preview overflow');
                       const buttons=[...document.querySelectorAll('#heading-actions button')].map(b=>b.getBoundingClientRect());
                       assert(buttons[0].height===buttons[1].height&&(buttons[0].top===buttons[1].top||buttons[0].left===buttons[1].left),'file action alignment');`)
 					screenshot(t, b, fmt.Sprintf("from-file-%s-%s-%d", lang, theme, width))
+					run(`const send=XMLHttpRequest.prototype.send;
+                      XMLHttpRequest.prototype.send=function(){window.pendingUpload=this;this.upload.onprogress({lengthComputable:true,loaded:40,total:100});};
+                      el('#editor-actions [type=submit]').click();
+                      XMLHttpRequest.prototype.send=send;
+                      await new Promise(resolve=>setTimeout(resolve,250));
+                      const bar=el('#editor progress'),rect=bar.getBoundingClientRect();
+                      assert(bar.value===40&&rect.width>100&&rect.left>=0&&rect.right<=innerWidth,'progress alignment');`)
+					screenshot(t, b, fmt.Sprintf("progress-%s-%s-%d", lang, theme, width))
+					run(`pendingUpload.onabort();await wait(()=>!document.querySelector('#editor progress'));`)
 					run(`const original=window.confirm;window.confirm=()=>true;await clickT('Cancel');window.confirm=original;`)
 					b.Navigate(testOrigin + "/collections/" + c.ID)
 					run(`await wait(()=>document.body.dataset.ready==='true');assert(document.documentElement.scrollWidth<=innerWidth,'page overflow');assert(document.querySelectorAll('tbody tr').length===3,'records loaded');const qs=[...document.querySelectorAll('.querybar input,.querybar select')].map(e=>e.getBoundingClientRect());if(innerWidth<=365)assert(qs[0].bottom<qs[1].top,'stacked query');else assert(Math.abs(qs[0].bottom-qs[1].bottom)<2,'query controls bottom alignment '+JSON.stringify(qs));assert(Math.abs(qs[0].height-qs[1].height)<2,'query controls height');if(innerWidth>600)assert(Math.abs(qs[0].bottom-el('.querybar button').getBoundingClientRect().bottom)<2,'search action alignment');assert(cspErrors.length===0,'CSP');assert([...document.images].every(i=>i.complete&&i.naturalWidth),'images');const bs=[...document.querySelectorAll('#heading-actions button')].map(e=>e.getBoundingClientRect());assert(Math.max(...bs.map(r=>r.height))-Math.min(...bs.map(r=>r.height))<1,'toolbar heights');const shield=el('.identity .icon').getBoundingClientRect(),name=el('.account-link strong').getBoundingClientRect();assert(Math.abs(shield.top+shield.height/2-name.top-name.height/2)<4,'account baseline');`)
@@ -203,7 +216,7 @@ func TestBrowserCollections(t *testing.T) {
 				screenshot(t, b, fmt.Sprintf("transfer-%s-%s", lang, theme))
 				b.Escape()
 				if lang == "en" && theme == "light" {
-					run(`await clickT('Import / Export');const file=el('#editor input[type=file]'),dt=new DataTransfer();dt.items.add(new File(['Device,Measurement date,Capacity\nImported phone,2025-01-04,72\n'],'measurements.csv',{type:'text/csv'}));file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));await clickT('Preview import');await wait(()=>!el('#editor-actions [type=submit]').disabled);await clickT('Append reviewed records');await wait(()=>!el('#editor').open);await wait(()=>document.querySelectorAll('#table-container tbody tr').length===4);`)
+					run(`await clickT('Import / Export');const file=el('#editor input[type=file]'),dt=new DataTransfer();dt.items.add(new File(['Device,Measurement date,Capacity\nImported phone,2025-01-04,72\n'],'measurements.csv',{type:'text/csv'}));file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));await clickT('Preview import');await wait(()=>!el('#editor-actions [type=submit]').disabled);await clickT('Append all records');await wait(()=>!el('#editor').open);await wait(()=>document.querySelectorAll('#table-container tbody tr').length===4);`)
 					run(`await clickT('Edit schema');el('.schema-field input').value='Device name';el('.schema-field input').dispatchEvent(new Event('input',{bubbles:true}));await clickT('Preview changes');await wait(()=>!el('#editor-actions [type=submit]').disabled);await clickT('Apply reviewed changes');await wait(()=>!el('#editor').open);await wait(()=>document.querySelector('thead th')?.textContent==='Device name');assert(el('#saved-view').options.length===2,'rename broke saved view');`)
 					run(`el('tbody tr').click();await wait(()=>el('#editor').open);el('#editor-fields input[type=text]').value='Unsaved';el('#editor-fields input[type=text]').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.sidebar a').click();await frame();assert(el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','navigation lost draft');history.back();await new Promise(r=>setTimeout(r,150));assert(location.pathname.endsWith('` + c.ID + `')&&el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','history lost draft');`)
 					run(`window.confirm=()=>true;await clickT('Cancel');document.querySelector('.sidebar a').click();await wait(()=>location.pathname==='/collections');await clickT('Create collection');el('#editor-fields > label input').value='Battery workflow';const field=el('.schema-field');field.querySelector('input').value='Active';
@@ -221,13 +234,14 @@ func TestBrowserCollections(t *testing.T) {
                   file.files=invalid.files;file.dispatchEvent(new Event('change',{bubbles:true}));
                   await wait(()=>el('#editor-fields').textContent.includes(tr('This CSV row is malformed.')));
                   assert(el('#editor-actions [type=submit]').disabled,'invalid preview enabled creation');
-                  dt.items.add(new File(['[{"Product":"Lamp","Price":12.50}]'],'Products.json'));
+                  dt.items.add(new File(['['+Array(1001).fill('{"Product":"Lamp","Price":12.50}').join(',')+']'],'Products.json'));
                   file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));
                   await wait(()=>!el('#editor-actions [type=submit]').disabled);
                   el('#editor input[type=text]').value='Stock';
                   el('#editor-actions [type=submit]').click();
+                  assert(el('#editor progress'),'upload progress');
                   await wait(()=>el('h1').textContent==='Stock'&&document.querySelector('#table-container tbody'));
-                  assert(el('#table-container').textContent.includes('Lamp')&&el('#table-container').textContent.includes('12.50'),'file records');`)
+                  assert(el('#record-count').textContent==='1001','full file imported');assert(el('#table-container').textContent.includes('Lamp')&&el('#table-container').textContent.includes('12.50'),'file records');`)
 				run(`assert(cspErrors.length===0,'CSP after edits');`)
 				b.AssertNoErrors()
 			})

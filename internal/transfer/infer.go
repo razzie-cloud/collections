@@ -46,16 +46,7 @@ func inferFields(keys []string, rows []model.Values, old []model.Field, csv bool
 			kind = "text"
 		}
 		fields = append(fields, model.Field{ID: uuid.NewString(), Label: strings.TrimSpace(key), Type: kind})
-		// Mixed scalar columns and decimals outside the numeric bounds keep their spelling.
-		if !csv && kind == "text" {
-			for _, row := range rows {
-				switch v := row[key].(type) {
-				case json.Number, bool, map[string]any, []any:
-					b, _ := json.Marshal(v)
-					row[key] = string(b)
-				}
-			}
-		}
+
 	}
 	return fields
 }

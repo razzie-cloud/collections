@@ -1,11 +1,16 @@
 package store
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/razzie-cloud/collections/internal/model"
@@ -15,6 +20,7 @@ import (
 type Import struct {
 	RequestID      string            `json:"request_id"`
 	SchemaRevision int64             `json:"schema_revision"`
+	PreviewBytes   int64             `json:"preview_bytes,omitempty"`
 	FileDigest     string            `json:"file_digest"`
 	Mapping        map[string]string `json:"mapping"`
 	Format         string            `json:"format"`
@@ -25,6 +31,43 @@ type ImportResult struct {
 }
 
 func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Import, raw []byte) (ImportResult, error) {
+	return s.ImportFile(ctx, owner, id, in, bytes.NewReader(raw))
+}
+
+func (s *Store) MaxOwnerBytes() int64 { return s.limits.MaxOwnerBytes }
+
+// Verify the reviewed prefix, but always bind the receipt to the entire upload.
+func (s *Store) verifyFile(file io.ReadSeeker, n int64, digest string) (string, error) {
+	if n < 0 || n > s.limits.MaxOwnerBytes {
+		return "", model.ErrInvalid
+	}
+	h := sha256.New()
+	if n > 0 {
+		if _, e := io.CopyN(h, file, n); e != nil || hex.EncodeToString(h.Sum(nil)) != digest {
+			return "", model.ErrConflict
+		}
+	}
+	written, e := io.Copy(h, file)
+	if e != nil {
+		return "", e
+	}
+	if written > s.limits.MaxOwnerBytes-n {
+		return "", model.ErrLimit
+	}
+	full := hex.EncodeToString(h.Sum(nil))
+	if n == 0 && full != digest {
+		return "", model.ErrConflict
+	}
+	_, e = file.Seek(0, io.SeekStart)
+	return full, e
+}
+
+func (s *Store) ImportFile(ctx context.Context, owner uuid.UUID, id string, in Import, file io.ReadSeeker) (ImportResult, error) {
+	var e error
+	in.FileDigest, e = s.verifyFile(file, in.PreviewBytes, in.FileDigest)
+	if e != nil {
+		return ImportResult{}, e
+	}
 	var result ImportResult
 	tx, e := s.begin(ctx, owner)
 	if e != nil {
@@ -35,9 +78,6 @@ func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Impor
 	if e != nil {
 		return result, e
 	}
-	if transfer.FileDigest(raw) != in.FileDigest {
-		return result, model.ErrConflict
-	}
 	op := "import/" + id
 	digest := model.Digest(in)
 	found, e := receipt(ctx, tx, owner, in.RequestID, op, digest, &result)
@@ -47,14 +87,11 @@ func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Impor
 	if c.SchemaRevision != in.SchemaRevision {
 		return result, model.ErrConflict
 	}
-	values, p, e := transfer.Parse(raw, in.Format, c.Fields, in.Mapping)
+	reader, e := transfer.Open(file, in.Format, c.Fields, in.Mapping, false)
 	if e != nil {
 		return result, e
 	}
-	if !p.Valid {
-		return result, &p
-	}
-	result, e = s.appendRows(ctx, tx, owner, c, values)
+	result, e = s.appendFile(ctx, tx, owner, c, reader, nil)
 	if e != nil {
 		return result, e
 	}
@@ -64,17 +101,68 @@ func (s *Store) Import(ctx context.Context, owner uuid.UUID, id string, in Impor
 	return result, tx.Commit()
 }
 
+func (s *Store) appendFile(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, reader *transfer.Reader, first []model.Values) (ImportResult, error) {
+	var result ImportResult
+	for {
+		if err := ctx.Err(); err != nil {
+			return result, err
+		}
+		if first == nil {
+			rows, p, e := reader.Batch()
+			if e == io.EOF {
+				return result, nil
+			}
+			if e != nil {
+				return result, e
+			}
+			if !p.Valid {
+				return result, &p
+			}
+			first = rows
+		}
+		batch, e := s.appendRows(ctx, tx, owner, c, first)
+		if e != nil {
+			return result, e
+		}
+		result.IDs = append(result.IDs, batch.IDs...)
+		result.Count += batch.Count
+		c.RowCount += batch.Count
+		first = nil
+	}
+}
+
 func (s *Store) appendRows(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c Collection, values []model.Values) (ImportResult, error) {
 	var result ImportResult
 	if len(values) > s.limits.MaxRows-c.RowCount {
 		return result, model.ErrLimit
 	}
-	for _, v := range values {
-		r, e := s.insertRecord(ctx, tx, owner, c, v)
+	var stmt strings.Builder
+	stmt.WriteString("INSERT INTO records(owner,collection_id,id,schema_revision,data,logical_bytes) VALUES ")
+	args := []any{owner, c.ID, c.SchemaRevision}
+	var total int64
+	for i, v := range values {
+		if e := model.ValidateValues(c.Fields, v); e != nil {
+			return result, e
+		}
+		raw, e := json.Marshal(v)
 		if e != nil {
 			return result, e
 		}
-		result.IDs = append(result.IDs, r.ID)
+		id := uuid.NewString()
+		result.IDs = append(result.IDs, id)
+		if i > 0 {
+			stmt.WriteByte(',')
+		}
+		n := len(args)
+		fmt.Fprintf(&stmt, "($1,$2,$%d,$3,$%d,$%d)", n+1, n+2, n+3)
+		args = append(args, id, raw, len(raw))
+		total += int64(len(raw))
+	}
+	if e := s.quota(ctx, tx, owner, total); e != nil {
+		return result, e
+	}
+	if _, e := tx.ExecContext(ctx, stmt.String(), args...); e != nil {
+		return result, e
 	}
 	result.Count = len(result.IDs)
 	// Each appended row counts as a data mutation for destructive previews.
@@ -85,17 +173,27 @@ func (s *Store) appendRows(ctx context.Context, tx *sql.Tx, owner uuid.UUID, c C
 }
 
 type CreateImport struct {
-	RequestID  string `json:"request_id"`
-	Name       string `json:"name"`
-	Format     string `json:"format"`
-	FileDigest string `json:"file_digest"`
+	PreviewBytes int64  `json:"preview_bytes,omitempty"`
+	RequestID    string `json:"request_id"`
+	Name         string `json:"name"`
+	Format       string `json:"format"`
+	FileDigest   string `json:"file_digest"`
 }
 
 func (s *Store) CreateFromFile(ctx context.Context, owner uuid.UUID, in CreateImport, raw []byte) (Collection, error) {
-	if transfer.FileDigest(raw) != in.FileDigest {
-		return Collection{}, model.ErrConflict
+	return s.CreateFromUpload(ctx, owner, in, bytes.NewReader(raw))
+}
+func (s *Store) CreateFromUpload(ctx context.Context, owner uuid.UUID, in CreateImport, file io.ReadSeeker) (Collection, error) {
+	var e error
+	in.FileDigest, e = s.verifyFile(file, in.PreviewBytes, in.FileDigest)
+	if e != nil {
+		return Collection{}, e
 	}
-	rows, p, e := transfer.Infer(raw, in.Format)
+	reader, e := transfer.Open(file, in.Format, nil, nil, true)
+	if e != nil {
+		return Collection{}, e
+	}
+	rows, p, e := reader.Batch()
 	if e != nil {
 		return Collection{}, e
 	}
@@ -103,7 +201,7 @@ func (s *Store) CreateFromFile(ctx context.Context, owner uuid.UUID, in CreateIm
 		return Collection{}, &p
 	}
 	// Bind retries to the original input, independent of regenerated field IDs.
-	return s.create(ctx, owner, Create{RequestID: in.RequestID, Name: in.Name, Fields: p.Fields}, rows, "collection/import", model.Digest(in))
+	return s.create(ctx, owner, Create{RequestID: in.RequestID, Name: in.Name, Fields: p.Fields}, reader, rows, "collection/import", model.Digest(in))
 }
 
 // Export holds a bounded repeatable-read snapshot and streams each row. Callers must

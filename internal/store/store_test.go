@@ -514,3 +514,36 @@ func TestCreateFromFile(t *testing.T) {
 		t.Fatal(list, e)
 	}
 }
+
+func TestImportBatchesRollbackAndRetry(t *testing.T) {
+	s, owner, ctx := testutil.Storage(t), uuid.New(), t.Context()
+	prefix := append([]byte("Amount\n"), bytes.Repeat([]byte("42\n"), 10)...)
+	raw := append(bytes.Clone(prefix), bytes.Repeat([]byte("43\n"), 999)...)
+	create := store.CreateImport{RequestID: uuid.NewString(), Name: "Costs", Format: "csv", PreviewBytes: int64(len(prefix)), FileDigest: transfer.FileDigest(prefix)}
+	c, err := s.CreateFromFile(ctx, owner, create, raw)
+	if err != nil || c.RowCount != 1009 {
+		t.Fatal(c, err)
+	}
+	in := store.Import{RequestID: uuid.NewString(), SchemaRevision: 1, Format: "csv", PreviewBytes: create.PreviewBytes, FileDigest: create.FileDigest}
+	_, err = s.Import(ctx, owner, c.ID, in, append(bytes.Clone(raw), []byte("oops\n")...))
+	var p *transfer.Preview
+	if !errors.As(err, &p) || p.Errors[0].Row != 1010 {
+		t.Fatal(err)
+	}
+	after, err := s.Collection(ctx, owner, c.ID)
+	if err != nil || after.RowCount != c.RowCount || after.DataRevision != c.DataRevision {
+		t.Fatal(after, err)
+	}
+	result, err := s.Import(ctx, owner, c.ID, in, raw)
+	if err != nil || result.Count != 1009 {
+		t.Fatal(result.Count, err)
+	}
+	retry, err := s.Import(ctx, owner, c.ID, in, raw)
+	if err != nil || retry.IDs[0] != result.IDs[0] {
+		t.Fatal(err)
+	}
+	raw[len(raw)-2] = '4'
+	if _, err = s.Import(ctx, owner, c.ID, in, raw); !errors.Is(err, model.ErrConflict) {
+		t.Fatal(err)
+	}
+}

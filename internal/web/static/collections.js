@@ -81,7 +81,7 @@
   }
   async function run(fn){try{await fn();}catch(e){if(e.name!=='AbortError')message(e instanceof TypeError?t('Collections could not load or save this change. Try again.'):e.message||t('Collections could not load or save this change. Try again.'),$('editor')?.open);}}
   function navigate(url){if(dirty&&!confirm(t('Discard unsaved changes?')))return;dirty=false;editorDirty=false;htmx.ajax('GET',url,{target:'#collections-app',swap:'outerHTML'});}
-  function closeEditor(){if(editorDirty&&!confirm(t('Discard unsaved changes?')))return;editorDirty=false;dirty=!!viewDraft;$('editor').close();}
+  function closeEditor(){if($('editor-fields').inert)return;if(editorDirty&&!confirm(t('Discard unsaved changes?')))return;editorDirty=false;dirty=!!viewDraft;$('editor').close();}
   function openEditor(title,render,save,saveText=t('Save changes')) {
     $('editor-title').textContent=title;$('editor-fields').replaceChildren();$('editor-feedback').textContent='';$('reload-editor').hidden=true;$('editor-actions').replaceChildren(button(t('Cancel'),closeEditor));
     const submit=el('button',saveText,{type:'submit'});$('editor-actions').append(submit);saveEditor=save;reloadEditor=null;render($('editor-fields'));
@@ -263,16 +263,92 @@
     root.append(picker,file);
     return file;
   }
-  function uploadFile(path,file,metadata){
+  // Locate the byte boundary only. The server decodes the original bytes,
+  // including quoted CSV newlines and JSON numbers beyond JS precision.
+  async function sampleFile(file,format){
+    let quoted=false,escaped=false,depth=0,rows=0,arrayDepth=0,token='',key='',nonempty=false;
+    const limit=file.size;
+    for(let offset=0;offset<limit;offset+=65536){
+      const bytes=new Uint8Array(await file.slice(offset,Math.min(limit,offset+65536)).arrayBuffer());
+      for(let i=0;i<bytes.length;i++){
+        const c=String.fromCharCode(bytes[i]);
+        if(format==='csv'){
+          if(c==='"')quoted=!quoted;
+          if(c==='\n'&&!quoted){
+            if(nonempty&&++rows===11)return file.slice(0,offset+i+1);
+            nonempty=false;
+          }else if(c!=='\r')nonempty=true;
+          continue;
+        }
+        if(quoted){
+          if(escaped)escaped=false;
+          else if(c==='\\')escaped=true;
+          else if(c==='"'){quoted=false;if(depth===1)key=token;}
+          else if(depth===1&&token.length<8)token+=c;
+        }else if(c==='"'){quoted=true;token='';}
+        else if(c==='['||c==='{'){
+          if(c==='['&&(depth===0||depth===1&&key==='records'))arrayDepth=depth+1;
+          depth++;
+        }else if(c===']'||c==='}'){
+          depth--;
+          if(arrayDepth&&depth===arrayDepth&&c==='}'&&++rows===10)return file.slice(0,offset+i+1);
+        }
+      }
+    }
+    return file;
+  }
+  async function uploadFile(path,file,metadata){
     if(!file)throw new Error(t('Choose a CSV or JSON file.'));
-    if(file.size>5*1024*1024)throw new Error(t('The request is too large.'));
+    if(file.size>Number($('collections-state').dataset.maxOwnerBytes))throw new Error(t('The request is too large.'));
+    const preview=path.endsWith('/preview');
+    const part=preview?await sampleFile(file,metadata.format):file;
     const form=new FormData();
-    form.append('file',file);
+    form.append('file',part,file.name);
     form.append('metadata',JSON.stringify(metadata));
-    return request(path,form);
+    if(preview){
+      const result=await request(path,form);
+      result.preview_bytes=part.size;
+      return result;
+    }
+    const bar=el('progress',null,{max:100,value:0}),status=el('span',t('Uploading…'));
+    const progress=el('label');
+    progress.append(status,bar);
+    $('editor-feedback').replaceChildren(progress);
+    const fields=$('editor-fields'),cancel=$('editor-actions').querySelector('[type=button]'),close=$('close-editor');
+    fields.inert=cancel.disabled=close.disabled=true;
+    progress.scrollIntoView({block:'nearest'});
+    const xhr=new XMLHttpRequest(),signal=controller.signal,abort=()=>xhr.abort();
+    try{
+      return await new Promise((resolve,reject)=>{
+        xhr.open('POST',path);
+        xhr.responseType='json';
+        signal.addEventListener('abort',abort,{once:true});
+        xhr.upload.onprogress=e=>{
+          if(e.lengthComputable){
+            bar.value=Math.floor(100*e.loaded/e.total);
+            status.textContent=t('Uploading…')+' '+bar.value+'%';
+          }
+        };
+        xhr.upload.onload=()=>{status.textContent=t('Importing records…');bar.removeAttribute('value');};
+        xhr.onerror=()=>reject(new TypeError());
+        xhr.onabort=()=>reject(new DOMException('','AbortError'));
+        xhr.onload=()=>{
+          const data=xhr.response;
+          if(xhr.status===201&&data)return resolve(data);
+          if(xhr.status===409)$('reload-editor').hidden=false;
+          const row=data?.preview?.errors?.[0];
+          reject(new Error(row?t('Row')+' '+row.row+' · '+Object.values(row.fields).join(' '):data?.error||t('Collections could not load or save this change. Try again.')));
+        };
+        xhr.send(form);
+      });
+    }finally{
+      signal.removeEventListener('abort',abort);
+      progress.remove();
+      fields.inert=cancel.disabled=close.disabled=false;
+    }
   }
   function importReview(review,preview,fields){
-    review.replaceChildren(el('p',t('Records to append:')+' '+preview.rows));
+    review.replaceChildren(el('p',t('Previewed records')+' · '+preview.rows));
     for(const error of preview.errors){
       const labels=Object.entries(error.fields).map(([id,e])=>(fields.find(f=>f.id===id)?.label||id)+': '+e).join('; ');
       review.append(el('p',t('Row')+' '+error.row+' · '+labels));
@@ -320,7 +396,7 @@
     };
     openEditor(t('Create from file'),root=>{
       root.append(el('p',t('Choose a CSV with headers or a JSON array of objects. Review the detected fields before creating the collection.')),
-        el('p',t('Import up to 1,000 records in a UTF-8 file of at most 5 MiB. CSV uses \\N for unset, \\0 for null and doubles a leading backslash.')));
+        el('p',t('Preview the first 10 records. The full UTF-8 file uploads when you confirm. CSV uses \\N for unset, \\0 for null and doubles a leading backslash.')));
       file=filePicker(root);
       root.append(label(t('Collection name'),name),review);
       $('editor-actions').querySelector('[type=submit]').disabled=true;
@@ -329,28 +405,30 @@
     },async()=>{
       if(!preview?.valid||!validateForm())return;
       const c=await uploadFile('/collections/new/import/apply',file.files[0],{
-        name:name.value.trim(),format,request_id:requestID,file_digest:preview.file_digest
+        name:name.value.trim(),format,request_id:requestID,preview_bytes:preview.preview_bytes,file_digest:preview.file_digest
       });
       pristineClose();navigate('/collections/'+c.id);
     },t('Create collection'));
     reloadEditor=previewFile;
   }
   function transferEditor(){let file,format,mappings,preview,review,requestID=crypto.randomUUID(),apply,scope;const chosen=new Map();
-    const invalidate=()=>{preview=null;apply.disabled=true;requestID=crypto.randomUUID();};
-    const metadata=()=>({request_id:requestID,schema_revision:collection.schema_revision,format:format.value,mapping:Object.fromEntries(chosen),file_digest:preview?.file_digest||''});
+    const invalidate=()=>{preview=null;review.replaceChildren();apply.disabled=true;requestID=crypto.randomUUID();};
+    const metadata=()=>({request_id:requestID,schema_revision:collection.schema_revision,format:format.value,mapping:Object.fromEntries(chosen),preview_bytes:preview?.preview_bytes,file_digest:preview?.file_digest||''});
     const upload=action=>uploadFile('/collections/'+collection.id+'/import/'+action,file.files[0],metadata());
     openEditor(t('Import / Export'),root=>{
-      root.append(el('h3',t('Append records')),el('p',t('Import up to 1,000 records in a UTF-8 file of at most 5 MiB. CSV uses \\N for unset, \\0 for null and doubles a leading backslash.')));
+      root.append(el('h3',t('Append records')),el('p',t('Preview the first 10 records. The full UTF-8 file uploads when you confirm. CSV uses \\N for unset, \\0 for null and doubles a leading backslash.')));
       file=filePicker(root);format=select([['csv',t('CSV')],['json',t('JSON')]],'csv');file.addEventListener('change',()=>{chosen.clear();mappings.replaceChildren();invalidate();});format.addEventListener('change',invalidate);
       mappings=el('div');review=el('div');root.append(file,label(t('Format'),format),mappings,button(t('Preview import'),async()=>{
-        preview=await upload('preview');mappings.replaceChildren();for(const key of preview.keys||[]){const guess=collection.fields.find(f=>f.id===key||f.label===key);const mapping=select([['',t('Ignore column')],...collection.fields.map(f=>[f.id,f.label])],chosen.get(key)??guess?.id??'');if(guess&&!chosen.has(key))chosen.set(key,guess.id);mapping.addEventListener('change',()=>{chosen.set(key,mapping.value);invalidate();});mappings.append(label(key,mapping));}
+        const id=requestID,result=await upload('preview');
+        if(!file.isConnected||requestID!==id)return;
+        preview=result;mappings.replaceChildren();for(const key of preview.keys||[]){const guess=collection.fields.find(f=>f.id===key||f.label===key);const mapping=select([['',t('Ignore column')],...collection.fields.map(f=>[f.id,f.label])],chosen.get(key)??guess?.id??'');if(guess&&!chosen.has(key))chosen.set(key,guess.id);mapping.addEventListener('change',()=>{chosen.set(key,mapping.value);invalidate();});mappings.append(label(key,mapping));}
         importReview(review,preview,collection.fields);apply.disabled=!preview.valid;
       }),review,el('hr'),el('h3',t('Export records')),el('p',t('CSV neutralizes formula-like text with an apostrophe. Use JSON for exact transfer.')));
       scope=select([['filtered',t('Current filtered set')],['whole',t('Whole collection')]],'filtered');root.append(label(t('Export scope'),scope));const tools=el('div',null,{className:'toolbar'});
       for(const format of ['json','csv'])tools.append(button(format==='json'?t('Download JSON'):t('Download CSV'),async()=>{
         const blob=await request('/collections/'+collection.id+'/export',{schema_revision:collection.schema_revision,query:scope.value==='whole'?emptyQuery():query,cursor:'',format},'POST',true);const url=URL.createObjectURL(blob),a=el('a',null,{href:url,download:'collections.'+format});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
       }));root.append(tools);
-    },async()=>{if(!preview?.valid)return;await upload('apply');pristineClose();await refreshCollection();await loadTable();},t('Append reviewed records'));apply=$('editor-actions').querySelector('[type=submit]');apply.disabled=true;reloadEditor=async()=>{await refreshCollection();invalidate();message(t('Saved revisions reloaded. Request a new preview.'),true);};
+    },async()=>{if(!preview?.valid)return;await upload('apply');pristineClose();await refreshCollection();await loadTable();},t('Append all records'));apply=$('editor-actions').querySelector('[type=submit]');apply.disabled=true;reloadEditor=async()=>{await refreshCollection();invalidate();message(t('Saved revisions reloaded. Request a new preview.'),true);};
   }
   async function renderCollection(){
     const content=$('collections-content');

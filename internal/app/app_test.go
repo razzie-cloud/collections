@@ -2,6 +2,7 @@ package app
 
 import (
 	"aidanwoods.dev/go-paseto"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,8 @@ import (
 	"github.com/razzie-cloud/collections/internal/model"
 	"github.com/razzie-cloud/collections/internal/store"
 	"github.com/razzie-cloud/collections/internal/testutil"
+	"github.com/razzie-cloud/collections/internal/transfer"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,6 +170,51 @@ func TestSignedOwnersIncludingAdmin(t *testing.T) {
 		}
 		if fragment && strings.Contains(w.Body.String(), "<header") {
 			t.Fatal("outer shell duplicated")
+		}
+	}
+}
+
+func TestImportUsesOwnerByteLimit(t *testing.T) {
+	base := testutil.Storage(t)
+	limits := store.DefaultLimits()
+	limits.MaxOwnerBytes = 128
+	signer := newTestSigner(t, testOrigin)
+	handler, err := New(config.Config{Origin: testOrigin}, store.New(base.DB(), limits), signer.verifier, health.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.New()
+	for _, tc := range []struct {
+		action     string
+		size, want int
+	}{
+		{"preview", 128, 200}, {"preview", 129, 413}, {"apply", 129, 413}, {"apply", 128, 201},
+	} {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		part, err := writer.CreateFormFile("file", "data.csv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := []byte("Name\nx" + strings.Repeat("\n", tc.size-6))
+		if _, err = part.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+		meta, _ := json.Marshal(store.CreateImport{RequestID: uuid.NewString(), Name: "Data", Format: "csv", FileDigest: transfer.FileDigest(raw)})
+		if err = writer.WriteField("metadata", string(meta)); err != nil {
+			t.Fatal(err)
+		}
+		if err = writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", testOrigin+"/collections/new/import/"+tc.action, &body)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.Header.Set("Origin", testOrigin)
+		signer.sign(req, testOrigin, owner)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Fatalf("%s %d bytes: %d %s", tc.action, tc.size, w.Code, w.Body.String())
 		}
 	}
 }
