@@ -295,3 +295,9 @@ and rejected one extra byte. The multipart overhead was excluded. Existing
 cross-collection quota and rollback tests passed. Inspected preview screenshots
 at mobile, tablet and desktop widths in both themes and languages. Parent
 localization checks and the local Docker image build passed.
+
+## Record inspection
+
+The PostgreSQL and Brave browser suite exercised keyboard inspection, JSON
+and URL controls, editing and joined source navigation. Inspected English
+and Hungarian screenshots in both themes at 390, 768 and 1440 pixels.

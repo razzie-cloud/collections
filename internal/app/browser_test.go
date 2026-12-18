@@ -179,7 +179,9 @@ func TestBrowserCollections(t *testing.T) {
 					screenshot(t, b, fmt.Sprintf("json-%s-%s-%d", lang, theme, width))
 					b.Escape()
 					run(`await wait(()=>!document.querySelector('.json-viewer'));assert(document.activeElement===el('.json-preview'),'restore focus');`)
-					run(`el('tbody tr').focus();el('tbody tr').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await wait(()=>el('#editor').open);const box=el('#editor article').getBoundingClientRect();assert(box.left>=0&&box.right<=innerWidth,'editor fits');assert([...document.querySelectorAll('textarea')].some(n=>n.value.includes('9007199254740993')),'JSON editor is lossless');`)
+					run(`el('tbody tr').focus();el('tbody tr').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await wait(()=>document.querySelector('.record-details'));const list=el('.record-details');assert(list.scrollWidth===list.clientWidth&&list.querySelector('a')&&list.querySelector('.json-preview'),'structured record fits');`)
+					screenshot(t, b, fmt.Sprintf("inspect-%s-%s-%d", lang, theme, width))
+					run(`await clickT('Edit record');const box=el('#editor article').getBoundingClientRect();assert(box.left>=0&&box.right<=innerWidth,'editor fits');assert([...document.querySelectorAll('textarea')].some(n=>n.value.includes('9007199254740993')),'JSON editor is lossless');`)
 					screenshot(t, b, fmt.Sprintf("record-%s-%s-%d", lang, theme, width))
 					b.Escape()
 					run(`await wait(()=>!el('#editor').open);await clickT('Edit schema');assert(el('#editor .schema-field select').disabled,'saved field type must stay locked');`)
@@ -195,7 +197,7 @@ func TestBrowserCollections(t *testing.T) {
 				}
 				// Production mutation, conflict preservation and an explicit reload.
 				b.Viewport(1440, 1000)
-				run(`el('tbody tr').click();await wait(()=>el('#editor').open);const name=el('[data-value="` + fs[0].ID + `"]');name.value='Changed device';name.dispatchEvent(new Event('input',{bubbles:true}));`)
+				run(`el('tbody tr').click();await wait(()=>document.querySelector('.record-details'));await clickT('Edit record');const name=el('[data-value="` + fs[0].ID + `"]');name.value='Changed device';name.dispatchEvent(new Event('input',{bubbles:true}));`)
 				p, e := s.Query(t.Context(), owner, c.ID, store.QueryRequest{SchemaRevision: 1, Query: store.Query{}})
 				if e != nil {
 					t.Fatal(e)
@@ -218,7 +220,7 @@ func TestBrowserCollections(t *testing.T) {
 				if lang == "en" && theme == "light" {
 					run(`await clickT('Import / Export');const file=el('#editor input[type=file]'),dt=new DataTransfer();dt.items.add(new File(['Device,Measurement date,Capacity\nImported phone,2025-01-04,72\n'],'measurements.csv',{type:'text/csv'}));file.files=dt.files;file.dispatchEvent(new Event('change',{bubbles:true}));await clickT('Preview import');await wait(()=>!el('#editor-actions [type=submit]').disabled);await clickT('Append all records');await wait(()=>!el('#editor').open);await wait(()=>document.querySelectorAll('#table-container tbody tr').length===4);`)
 					run(`await clickT('Edit schema');el('.schema-field input').value='Device name';el('.schema-field input').dispatchEvent(new Event('input',{bubbles:true}));await clickT('Preview changes');await wait(()=>!el('#editor-actions [type=submit]').disabled);await clickT('Apply reviewed changes');await wait(()=>!el('#editor').open);await wait(()=>document.querySelector('thead th')?.textContent==='Device name');assert(el('#saved-view').options.length===2,'rename broke saved view');`)
-					run(`el('tbody tr').click();await wait(()=>el('#editor').open);el('#editor-fields input[type=text]').value='Unsaved';el('#editor-fields input[type=text]').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.sidebar a').click();await frame();assert(el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','navigation lost draft');history.back();await new Promise(r=>setTimeout(r,150));assert(location.pathname.endsWith('` + c.ID + `')&&el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','history lost draft');`)
+					run(`el('tbody tr').click();await wait(()=>document.querySelector('.record-details'));await clickT('Edit record');el('#editor-fields input[type=text]').value='Unsaved';el('#editor-fields input[type=text]').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.sidebar a').click();await frame();assert(el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','navigation lost draft');history.back();await new Promise(r=>setTimeout(r,150));assert(location.pathname.endsWith('` + c.ID + `')&&el('#editor').open&&el('#editor-fields input[type=text]').value==='Unsaved','history lost draft');`)
 					run(`window.confirm=()=>true;await clickT('Cancel');document.querySelector('.sidebar a').click();await wait(()=>location.pathname==='/collections');await clickT('Create collection');el('#editor-fields > label input').value='Battery workflow';const field=el('.schema-field');field.querySelector('input').value='Active';
                       const kind=field.querySelector('select');
                       kind.value='boolean';kind.dispatchEvent(new Event('change'));

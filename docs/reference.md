@@ -189,8 +189,10 @@ headings, a three-row preview and explicit saves. Each view chooses one primary
 collection and up to three distinct joined collections. Left and inner equality
 joins accept matching text, URL, decimal, Boolean or date types. Missing/null
 values do not match. Enum and structured JSON join keys, self joins, nested views,
-aggregations and calculations are outside this version. Record links open the
-ordinary source editor. Joined results themselves are read-only.
+aggregations and calculations are outside this version. Click a row or press Enter
+to inspect its labeled values. Collection rows include hidden fields and offer
+Edit record. Joined rows show the view columns and offer Source records for
+editing the underlying entries. Joined results themselves are read-only.
 
 Definitions bind qualified collection/field UUIDs, ordered unique headings,
 AND filters and one typed sort. PostgreSQL joins owner-scoped aliases of records;

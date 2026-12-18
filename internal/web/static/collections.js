@@ -208,8 +208,8 @@
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     dialog.showModal();
   }
-  function resultCell(f,record,missing){
-    const td=el('td'),value=record.values[f.id],text=display(f,value,record);
+  function resultCell(f,record,missing,tag='td'){
+    const td=el(tag),value=record.values[f.id],text=display(f,value,record);
     td.dataset.type=value==null?'missing':f.type;
     if(f.type==='url'&&typeof value==='string'){
       td.append(el('a',value,{href:value,target:'_blank',rel:'noopener noreferrer',title:value}));
@@ -226,6 +226,19 @@
     }
     return td;
   }
+  function inspectRecord(fields,record,sources){
+    openEditor(t('Record details'),root=>{
+      const list=el('dl',null,{className:'record-details'});
+      for(const field of fields){
+        list.append(el('dt',field.label),resultCell(field,record,sources?'—':undefined,'dd'));
+      }
+      root.append(list);
+    },()=>{
+      pristineClose();
+      if(sources)return viewRecords(record,sources);
+      recordEditor(record);
+    },sources?t('Source records'):t('Edit record'));
+  }
   async function loadTable(cursor=''){
     const p=await request('/collections/'+collection.id+'/query',{schema_revision:collection.schema_revision,query,cursor});next=p.next;
     const container=$('table-container');if(!container)return;
@@ -238,7 +251,7 @@
       header.append(th);
     }
     thead.append(header);table.append(thead);const tbody=el('tbody');
-    for(const r of p.records){const tr=el('tr',null,{tabIndex:0});tr.dataset.record=r.id;tr.setAttribute('aria-label',t('Open record')+' '+r.id);const open=async()=>{const record=await request('/collections/'+collection.id+'/records/'+r.id,undefined,'GET');recordEditor(record);};tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});tr.addEventListener('keydown',e=>{if(e.target===tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();run(open);}});
+    for(const r of p.records){const tr=el('tr',null,{tabIndex:0});tr.dataset.record=r.id;tr.setAttribute('aria-label',t('Open record')+' '+r.id);const open=async()=>{const record=await request('/collections/'+collection.id+'/records/'+r.id,undefined,'GET');inspectRecord(collection.fields,record);};tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});tr.addEventListener('keydown',e=>{if(e.target===tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();run(open);}});
       for(const f of fields)tr.append(resultCell(f,r));
       tbody.append(tr);
     }table.append(tbody);container.append(table);$('empty-result').hidden=p.records.length>0;$('empty-result').textContent=collection.row_count===0?t('This collection is empty. Add or import a record.'):t('No records match this query.');$('next-page').hidden=!next;dirty=false;
@@ -539,8 +552,8 @@
     for(const f of p.fields)head.append(el('th',f.label,{scope:'col'}));
     for(const record of p.records.slice(0,preview?3:50)){
       const tr=body.insertRow();if(!preview){
-        tr.tabIndex=0;tr.dataset.record=record.id;tr.setAttribute('aria-label',t('Source records'));
-        const open=()=>viewRecords(record,p.sources[record.id]);tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});
+        tr.tabIndex=0;tr.dataset.record=record.id;tr.setAttribute('aria-label',t('Open record'));
+        const open=()=>inspectRecord(p.fields,record,p.sources[record.id]);tr.addEventListener('click',e=>{if(!e.target.closest('a,button'))run(open);});
         tr.addEventListener('keydown',e=>{if(e.target===tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();run(open);}});
       }
       for(const f of p.fields)tr.append(resultCell(f,record,'—'));

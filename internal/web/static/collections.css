@@ -336,3 +336,11 @@ button.json-preview:is(:hover,:focus-visible) { outline:2px solid #d59b16; }
 .json-string { color:var(--badge-text); white-space:pre-wrap; }
 .json-literal { color:#8345ae; }
 @media (prefers-color-scheme: dark) { .json-literal { color:#d5a5ff; } }
+.record-details { margin:0; }
+.record-details dt { font-weight:600; color:var(--pico-muted-color); font-size:.88rem; }
+.record-details dt:not(:first-child) { margin-top:.75rem; padding-top:.75rem; border-top:var(--rule); }
+.record-details dd { margin:.2rem 0 0; white-space:pre-wrap; min-height:1.5em; }
+.record-details .json-preview { max-width:100%; }
+#editor-form:has(.record-details) { display:flex; flex-direction:column; padding:0; }
+#editor-fields:has(.record-details) { overflow:auto; padding:1rem; }
+#editor-form:has(.record-details) #editor-actions { margin:0; padding:1rem; }
