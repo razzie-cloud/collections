@@ -301,3 +301,15 @@ localization checks and the local Docker image build passed.
 The PostgreSQL and Brave browser suite exercised keyboard inspection, JSON
 and URL controls, editing and joined source navigation. Inspected English
 and Hungarian screenshots in both themes at 390, 768 and 1440 pixels.
+
+## Joined query timing
+
+On disposable PostgreSQL 17, a left equality join of two fresh 5,000-row
+collections on unique text values with one displayed column timed out at
+5 seconds before ANALYZE and took 48–49 ms afterwards. With nested loops
+discouraged for joined queries, a single materialized join and projection
+limited to displayed, sorted and filtered fields, timings were 18 ms fresh
+and 13–16 ms analyzed. These are local samples, not latency guarantees.
+The existing composite indexes scope records by owner and collection.
+PostgreSQL can build hash tables on the requested typed keys at query time,
+avoiding separate per-field indexes for arbitrary user schemas.

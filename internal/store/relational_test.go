@@ -124,6 +124,11 @@ func TestRelationalFanoutAndDeletionRace(t *testing.T) {
 	if _, e := s.QueryRelational(t.Context(), o, in, ""); !errors.Is(e, model.ErrLimit) {
 		t.Fatal("fanout", e)
 	}
+	in.Definition.Query.Search = "absent"
+	if _, e := s.QueryRelational(t.Context(), o, in, ""); !errors.Is(e, model.ErrLimit) {
+		t.Fatal("filtered fanout", e)
+	}
+	in.Definition.Query.Search = ""
 	// Removing a source and creating a dependent view serialize on the same owner.
 	for i := 0; i < 5; i++ {
 		c := create(t, s, o, fields())

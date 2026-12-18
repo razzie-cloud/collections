@@ -371,12 +371,25 @@ func joinedSQL(owner uuid.UUID, d Definition, c Collection) (string, []any, erro
 	}
 	chunks := []string{}
 	pairs := []string{}
-	for i, f := range c.Fields {
+	needed := map[string]bool{d.Query.Sort.Field: true}
+	for _, col := range d.Columns {
+		needed[col.Field] = true
+	}
+	for _, filter := range d.Query.Filters {
+		needed[filter.Field] = true
+	}
+	for _, f := range c.Fields {
+		if !needed[f.ID] {
+			continue
+		}
 		pairs = append(pairs, bind(f.ID)+"::text", expression(f.ID, false))
-		if len(pairs) == 80 || i == len(c.Fields)-1 {
+		if len(pairs) == 80 {
 			chunks = append(chunks, "jsonb_build_object("+strings.Join(pairs, ",")+")")
 			pairs = nil
 		}
+	}
+	if len(pairs) > 0 {
+		chunks = append(chunks, "jsonb_build_object("+strings.Join(pairs, ",")+")")
 	}
 	tuple := "concat_ws(','," + strings.Join(ids, ",") + ")"
 	sql := "WITH joined_records AS MATERIALIZED (SELECT r0.owner,r0.collection_id," + tuple + " AS id,r0.revision,1::bigint AS schema_revision," + strings.Join(chunks, "||") + " AS data,r0.updated_at FROM " + from + " WHERE r0.owner=$1 AND r0.collection_id=$2 LIMIT 10001) "
@@ -395,7 +408,9 @@ func joinedSQL(owner uuid.UUID, d Definition, c Collection) (string, []any, erro
 	for i := len(rest); i > 0; i-- {
 		stmt = strings.ReplaceAll(stmt, fmt.Sprintf("@%d@", i+len(args)), fmt.Sprintf("$%d", i+len(args)))
 	}
-	stmt = strings.Replace(stmt, " FROM records ", " FROM joined_records ", 1)
+	// On overflow let all 10,001 rows through so the window count signals
+	// the limit even when filters would hide every row. The CTE runs once.
+	stmt = strings.Replace(stmt, " FROM records WHERE ", " FROM joined_records WHERE (SELECT count(*) FROM joined_records)>10000 OR ", 1)
 	stmt = strings.Replace(stmt, "SELECT "+recordCols, "SELECT "+recordCols+",count(*) OVER()", 1)
 	return sql + stmt, append(args, rest...), nil
 }
@@ -449,26 +464,14 @@ func (s *Store) QueryRelational(ctx context.Context, owner uuid.UUID, in ViewInp
 	if e != nil {
 		return out, e
 	}
-	// An excessive join fails even if the filters would hide its extra rows.
-	check := strings.Split(stmt, ") SELECT ")[0] + ") SELECT count(*) FROM joined_records"
-	var n int
-	// querySQL's extra parameters are unused in the count statement.
-	idx := strings.Index(stmt, ") SELECT ")
-	if idx < 0 {
-		return out, model.ErrInvalid
-	}
-	maxParam := 0
-	for i := 1; i <= len(args); i++ {
-		if strings.Contains(check, fmt.Sprintf("$%d", i)) {
-			maxParam = i
+	// Fresh imports may have no statistics. Avoid quadratic nested loops on
+	// unindexed JSON expressions, even when the planner expects one row.
+	if len(in.Definition.Joins) > 0 {
+		if _, e = tx.ExecContext(ctx, "SET LOCAL enable_nestloop = off"); e != nil {
+			return out, e
 		}
 	}
-	if e = tx.QueryRowContext(ctx, check, args[:maxParam]...).Scan(&n); e != nil {
-		return out, e
-	}
-	if n > 10000 {
-		return out, model.ErrLimit
-	}
+	var n int
 	rows, e := tx.QueryContext(ctx, stmt+" LIMIT 51 OFFSET "+fmt.Sprint(cur.Offset), args...)
 	if e != nil {
 		return out, e
@@ -479,6 +482,9 @@ func (s *Store) QueryRelational(ctx context.Context, owner uuid.UUID, in ViewInp
 		var raw []byte
 		if e = rows.Scan(&r.ID, &r.Revision, &r.SchemaRevision, &raw, &r.UpdatedAt, &n); e != nil {
 			return out, e
+		}
+		if n > 10000 {
+			return out, model.ErrLimit
 		}
 		if e = model.Decode(raw, &r.Values); e != nil {
 			return out, e
