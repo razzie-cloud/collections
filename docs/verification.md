@@ -313,3 +313,9 @@ and 13–16 ms analyzed. These are local samples, not latency guarantees.
 The existing composite indexes scope records by owner and collection.
 PostgreSQL can build hash tables on the requested typed keys at query time,
 avoiding separate per-field indexes for arbitrary user schemas.
+
+## Join limit
+
+Build, vet, PostgreSQL and browser tests, the race suite and runtime image
+build passed. Focused database tests also verified a fourth join, preservation
+after lowering the cap and refusal of new or changed over-limit joins.

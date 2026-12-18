@@ -18,7 +18,7 @@ parent pins, and publish compatible images before deployment.
   structured JSON exponent expansion before quota accounting. Never fetch URLs.
 - Independent views use restrictive owner-scoped view_sources keys for every
   primary/joined collection. Schema previews inspect all dependent views. Maintain
-  the 4-source/64-column/10,000-joined-row bounds and source-bound pagination.
+  the configured join limit and 64-column/10,000-joined-row bounds and source-bound pagination.
 - Queries use fixed operator/cast mappings and bound parameters. Cursors bind
   owner, collection, schema and the entire query. Keep typed order, explicit null
   placement and ID tie-breaking. No user SQL, JSON paths or custom indexes.

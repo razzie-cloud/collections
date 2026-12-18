@@ -40,12 +40,12 @@ type View struct {
 	Query          Query  `json:"query"`
 }
 type Limits struct {
-	MaxRows, MaxCollections int
-	MaxOwnerBytes           int64
+	MaxRows, MaxCollections, MaxJoins int
+	MaxOwnerBytes                     int64
 }
 
 func DefaultLimits() Limits {
-	return Limits{MaxRows: model.MaxRows, MaxCollections: model.MaxCollections, MaxOwnerBytes: model.MaxOwnerBytes}
+	return Limits{MaxJoins: model.DefaultMaxJoins, MaxRows: model.MaxRows, MaxCollections: model.MaxCollections, MaxOwnerBytes: model.MaxOwnerBytes}
 }
 
 type Store struct {

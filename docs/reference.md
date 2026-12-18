@@ -41,17 +41,19 @@ Capacity defaults are 128 collections per owner, 10,000 rows per collection and
 
 | Environment variable | CLI flag | Default |
 | --- | --- | --- |
+| `MAX_JOINS` | `--max-joins` | `3` (0–12) |
 | `MAX_ROWS` | `--max-rows` | `10000` |
 | `MAX_COLLECTIONS` | `--max-collections` | `128` |
 | `MAX_OWNER_BYTES` | `--max-owner-bytes` | `104857600` (bytes) |
 
 Missing or empty variables use the defaults; flags take precedence. Values must
-be positive decimal integers; invalid values stop startup. `MAX_ROWS` must fit
+be positive decimal integers except that zero disables new joins for `MAX_JOINS`.
+Invalid values stop startup. `MAX_ROWS` must fit
 PostgreSQL's row-count integer (at most 2,147,483,647); `MAX_OWNER_BYTES` must fit
 a signed 64-bit integer. These settings apply uniformly to every owner, including
 admins, and all replicas must use the same values. Restart/recreate the service
 after changing them. Parent Compose and Swarm use `COLLECTIONS_MAX_ROWS`,
-`COLLECTIONS_MAX_COLLECTIONS` and `COLLECTIONS_MAX_OWNER_BYTES` in their `.env`.
+`COLLECTIONS_MAX_JOINS`, `COLLECTIONS_MAX_COLLECTIONS` and `COLLECTIONS_MAX_OWNER_BYTES` in their `.env`.
 Lowering limits preserves existing data: growth beyond the new limits is refused,
 while shrinking edits and deletion remain available. Exports also enforce the
 configured row/byte bounds and can fail if existing data exceeds lowered limits.
@@ -186,7 +188,10 @@ assertions and permit only public GET/HEAD bundled assets. No affinity is requir
 Views appear in their own sidebar section and open at /views/{id}. The main
 editor follows docs/mockups with Joins and Columns tabs, ordered fields, custom
 headings, a three-row preview and explicit saves. Each view chooses one primary
-collection and up to three distinct joined collections. Left and inner equality
+collection and up to MAX_JOINS distinct joined collections. After a reduction,
+existing views can keep their joins or remove trailing joins. Over-limit
+queries and exports must supply the saved view_id for owner-scoped verification.
+Deploy the updated UI and server on every replica before raising the limit. Left and inner equality
 joins accept matching text, URL, decimal, Boolean or date types. Missing/null
 values do not match. Enum and structured JSON join keys, self joins, nested views,
 aggregations and calculations are outside this version. Click a row or press Enter

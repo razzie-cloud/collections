@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -41,6 +42,7 @@ type RelationalView struct {
 	Sources    []Collection     `json:"sources"`
 }
 type ViewInput struct {
+	ViewID     string           `json:"view_id,omitempty"`
 	Name       string           `json:"name"`
 	Revision   int64            `json:"revision"`
 	Definition Definition       `json:"definition"`
@@ -183,9 +185,15 @@ func (s *Store) RelationalView(ctx context.Context, owner uuid.UUID, id string) 
 	}
 	return v, tx.Commit()
 }
+func (s *Store) MaxJoins() int { return s.limits.MaxJoins }
+
+// Preserve existing joins after a limit reduction, including a shorter prefix.
+func retainedJoins(d, old Definition) bool {
+	return old.Primary == d.Primary && len(d.Joins) <= len(old.Joins) && slices.Equal(d.Joins, old.Joins[:len(d.Joins)])
+}
 func validViewShape(d Definition) bool {
 	raw, e := json.Marshal(d)
-	return e == nil && len(raw) <= 32<<10 && len(d.Joins) <= 3 && len(d.Columns) > 0 && len(d.Columns) <= 64 && len(d.Query.Columns) == 0
+	return e == nil && len(raw) <= 32<<10 && len(d.Joins) <= model.MaxViewJoins && len(d.Columns) > 0 && len(d.Columns) <= 64 && len(d.Query.Columns) == 0
 }
 func resolve(d Definition, cs []Collection) (Collection, error) {
 	c := Collection{ID: d.Primary, SchemaRevision: 1}
@@ -245,6 +253,9 @@ func (s *Store) WriteRelational(ctx context.Context, owner uuid.UUID, id string,
 		if old.Revision != in.Revision {
 			return out, model.ErrConflict
 		}
+	}
+	if !remove && len(in.Definition.Joins) > s.MaxJoins() && !retainedJoins(in.Definition, old.Definition) {
+		return out, model.ErrLimit
 	}
 	ids := sourceIDs(in.Definition)
 	if remove {
@@ -432,6 +443,18 @@ func (s *Store) QueryRelational(ctx context.Context, owner uuid.UUID, in ViewInp
 	defer tx.Rollback()
 	if _, e = tx.ExecContext(ctx, `SET LOCAL statement_timeout='5s'`); e != nil {
 		return out, e
+	}
+	if len(in.Definition.Joins) > s.MaxJoins() {
+		if !model.ID(in.ViewID) {
+			return out, model.ErrLimit
+		}
+		saved, err := relational(ctx, tx, owner, in.ViewID)
+		if err != nil {
+			return out, err
+		}
+		if !retainedJoins(in.Definition, saved.Definition) {
+			return out, model.ErrLimit
+		}
 	}
 	cs := []Collection{}
 	for _, cid := range sourceIDs(in.Definition) {

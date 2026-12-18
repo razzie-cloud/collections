@@ -42,6 +42,8 @@ type Values map[string]any
 
 const MaxRecord = 64 << 10
 const MaxSchema = 64 << 10
+const DefaultMaxJoins = 3
+const MaxViewJoins = 12
 const MaxRows = 10000
 const MaxOwnerBytes = 100 << 20
 const MaxCollections = 128

@@ -522,6 +522,7 @@ type pageData struct {
 	Grants           []store.Grant      `json:"grants,omitempty"`
 }
 type view struct {
+	MaxJoins      int
 	MaxOwnerBytes int64
 	web.Language
 	Title, State, Home, Account, Current string
@@ -599,7 +600,7 @@ func (a *Server) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, _ := json.Marshal(d)
-	v := view{MaxOwnerBytes: a.store.MaxOwnerBytes(), Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
+	v := view{MaxJoins: a.store.MaxJoins(), MaxOwnerBytes: a.store.MaxOwnerBytes(), Language: language(r), Title: title, State: string(raw), Home: a.cfg.LandingOrigin, Account: a.verifier.AccountURL(a.cfg.LandingOrigin), Current: id, User: user(r), Collections: d.Collections, Views: d.Views}
 	v.Overview = id == "" && d.View == nil && !d.NewView && d.ConnectionScreen == ""
 	v.ConnectionScreen = d.ConnectionScreen
 	fragment := r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-History-Restore-Request") != "true"

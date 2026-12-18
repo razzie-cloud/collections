@@ -24,7 +24,7 @@
 
 {{define "app"}}
 <div id="collections-app" hx-sync="this:replace">
-  <div id="collections-state" hidden data-max-owner-bytes="{{.MaxOwnerBytes}}" data-state="{{.State}}" data-messages="{{.Language.BrowserMessages}}" data-language="{{.Language.Tag}}"></div>
+  <div id="collections-state" hidden data-max-joins="{{.MaxJoins}}" data-max-owner-bytes="{{.MaxOwnerBytes}}" data-state="{{.State}}" data-messages="{{.Language.BrowserMessages}}" data-language="{{.Language.Tag}}"></div>
   <div class="app-layout">
     <aside class="sidebar">
       <nav aria-label="{{.T "Collections"}}">

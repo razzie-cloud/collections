@@ -26,9 +26,9 @@ For a standalone launch, set `ORIGIN`, `ACCESS_GATEWAY_URL` and `POSTGRES_URI`
 (or `POSTGRES_URI_FROM` with `BROKER_TOKEN_FILE`), then run
 `go run ./cmd/collections`. All ordinary requests require signed Gateway identity.
 Only bundled GET/HEAD assets are public; probes use a private host.
-Optional `MAX_ROWS`, `MAX_COLLECTIONS` and `MAX_OWNER_BYTES` configure the shared
-per-collection row cap, per-owner collection cap and per-owner logical byte quota.
-Defaults are `10000`, `128` and `104857600`; missing/empty settings retain them.
+Optional `MAX_JOINS`, `MAX_ROWS`, `MAX_COLLECTIONS` and `MAX_OWNER_BYTES` configure the shared
+per-view join limit, per-collection row cap, per-owner collection cap and per-owner logical byte quota.
+Defaults are `3`, `10000`, `128` and `104857600`; missing/empty settings retain them.
 See the [capacity settings](docs/reference.md#storage-and-writes) for validation
 and the prefixed Compose/Swarm variable names.
 Parent Compose provides Air and the scoped broker grant through `make local-up`.

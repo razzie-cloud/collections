@@ -32,6 +32,20 @@ func TestRelationalViews(t *testing.T) {
 	in := store.ViewInput{Name: "Orders", Definition: d, Schemas: map[string]int64{a.ID: 1, b.ID: 1}}
 	v, e := s.WriteRelational(t.Context(), o, "", in, false)
 	must(t, v, e)
+	limits := store.DefaultLimits()
+	limits.MaxJoins = 0
+	reduced := store.New(s.DB(), limits)
+	if _, err := reduced.WriteRelational(t.Context(), o, "", in, false); !errors.Is(err, model.ErrLimit) {
+		t.Fatal(err)
+	}
+	if _, err := reduced.QueryRelational(t.Context(), o, in, ""); !errors.Is(err, model.ErrLimit) {
+		t.Fatal(err)
+	}
+	saved := in
+	saved.ViewID = v.ID
+	if _, err := reduced.QueryRelational(t.Context(), o, saved, ""); err != nil {
+		t.Fatal(err)
+	}
 	p, e := s.QueryRelational(t.Context(), o, in, "")
 	must(t, p, e)
 	if len(p.Records) != 50 || p.Next == "" || p.Fields[0].Label != "Customer" {
@@ -186,5 +200,34 @@ func TestRelationalLegacyMigration(t *testing.T) {
 	var dep *store.DependencyError
 	if _, e = s.ChangeCollection(t.Context(), o, c.ID, r, "", true); !errors.As(e, &dep) {
 		t.Fatal(e)
+	}
+}
+
+func TestRaisedJoinLimit(t *testing.T) {
+	s := testutil.Storage(t)
+	owner := uuid.New()
+	a := create(t, s, owner, fields())
+	left := a.ID + "." + a.Fields[0].ID
+	in := store.ViewInput{Name: "Extended", Schemas: map[string]int64{a.ID: 1}, Definition: store.Definition{Primary: a.ID, Columns: []store.ViewColumn{{Field: left, Label: "Primary"}}}}
+	for range 4 {
+		b := create(t, s, owner, fields())
+		in.Schemas[b.ID] = 1
+		in.Definition.Joins = append(in.Definition.Joins, store.Join{Type: "left", Collection: b.ID, Left: left, Right: b.ID + "." + b.Fields[0].ID})
+	}
+	if _, err := s.WriteRelational(t.Context(), owner, "", in, false); !errors.Is(err, model.ErrLimit) {
+		t.Fatal(err)
+	}
+	limits := store.DefaultLimits()
+	limits.MaxJoins = 4
+	v, err := store.New(s.DB(), limits).WriteRelational(t.Context(), owner, "", in, false)
+	must(t, v, err)
+	in.ViewID = v.ID
+	in.Revision = v.Revision
+	if _, err = s.QueryRelational(t.Context(), owner, in, ""); err != nil {
+		t.Fatal(err)
+	}
+	in.Definition.Joins[0].Type = "inner"
+	if _, err = s.WriteRelational(t.Context(), owner, v.ID, in, false); !errors.Is(err, model.ErrLimit) {
+		t.Fatal(err)
 	}
 }

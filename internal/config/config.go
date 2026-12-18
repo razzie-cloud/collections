@@ -23,14 +23,14 @@ type Config struct {
 	PostgresURI, PostgresURIFrom, PasswordFile    string
 	BrokerTokenFile, BrokerCAFile, LogLevel       string
 	IngestPort, IngestClients                     string
-	MaxRows, MaxCollections                       int
+	MaxRows, MaxCollections, MaxJoins             int
 	MaxOwnerBytes                                 int64
 	Clients                                       map[string]string
 }
 
 func Load(args []string, env func(string) string) (Config, error) {
 	var c Config
-	var maxRows, maxCollections, maxOwnerBytes string
+	var maxJoins, maxRows, maxCollections, maxOwnerBytes string
 
 	f := flag.NewFlagSet("collections", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -54,6 +54,7 @@ func Load(args []string, env func(string) string) (Config, error) {
 	str(&c.IngestPort, "ingest-port", "INGEST_PORT", "")
 	str(&c.IngestClients, "ingest-clients", "INGEST_CLIENTS", "")
 
+	str(&maxJoins, "max-joins", "MAX_JOINS", strconv.Itoa(model.DefaultMaxJoins))
 	str(&maxRows, "max-rows", "MAX_ROWS", strconv.Itoa(model.MaxRows))
 	str(&maxCollections, "max-collections", "MAX_COLLECTIONS", strconv.Itoa(model.MaxCollections))
 	str(&maxOwnerBytes, "max-owner-bytes", "MAX_OWNER_BYTES", strconv.FormatInt(model.MaxOwnerBytes, 10))
@@ -69,6 +70,10 @@ func Load(args []string, env func(string) string) (Config, error) {
 		return c, errors.New("MAX_ROWS must be an integer between 1 and 2147483647")
 	}
 	c.MaxRows = int(rows)
+	c.MaxJoins, err = strconv.Atoi(maxJoins)
+	if err != nil || c.MaxJoins < 0 || c.MaxJoins > model.MaxViewJoins {
+		return c, errors.New("MAX_JOINS must be an integer between 0 and " + strconv.Itoa(model.MaxViewJoins))
+	}
 	c.MaxCollections, err = strconv.Atoi(maxCollections)
 	if err != nil || c.MaxCollections < 1 {
 		return c, errors.New("MAX_COLLECTIONS must be a positive integer")

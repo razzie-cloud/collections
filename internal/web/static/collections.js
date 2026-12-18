@@ -475,7 +475,7 @@
   function allViewFields(d){
     return sourceKeys(d).flatMap(id=>{const c=viewSources.find(c=>c.id===id);return (c?.fields||[]).map(f=>({...f,id:c.id+'.'+f.id,label:c.name+' · '+f.label}));});
   }
-  function viewPayload(d){return {name:viewDraft?.name||viewState.name,revision:viewState?.revision||0,definition:d,schemas:Object.fromEntries(viewSources.map(c=>[c.id,c.schema_revision]))};}
+  function viewPayload(d){return {view_id:viewState?.id||"",name:viewDraft?.name||viewState.name,revision:viewState?.revision||0,definition:d,schemas:Object.fromEntries(viewSources.map(c=>[c.id,c.schema_revision]))};}
   function viewLink(v){
     const a=el('a',null,{href:'/views/'+v.id,className:'collection-card'});
     a.append(iconElement('eye'),el('div'),iconElement('chevron'));
@@ -631,7 +631,7 @@
         const choice=select(remaining.map(c=>[c.id,c.name]),remaining[0]?.id);root.append(label(t('Collection'),choice));
         saveEditor=async()=>{const c=viewSources.find(c=>c.id===choice.value),left=allViewFields(d).find(f=>!['enum','json'].includes(f.type)&&c.fields.some(x=>x.type===f.type));if(!left)throw Error(t('Choose fields with matching types.'));
           const right=c.fields.find(f=>f.type===left.type);d.joins.push({type:'left',collection:c.id,left:left.id,right:c.id+'.'+right.id});dirty=true;pristineClose();dirty=true;viewEditorMain();};
-      },async()=>{},t('Add join')));add.disabled=!remaining.length||d.joins.length>=3;panel.append(add);
+      },async()=>{},t('Add join')));add.disabled=!remaining.length||d.joins.length>=Number($('collections-state').dataset.maxJoins);panel.append(add);
     }else{
       d.columns.forEach((c,i)=>{
         const f=allViewFields(d).find(f=>f.id===c.field),row=el('div',null,{className:'view-column'});

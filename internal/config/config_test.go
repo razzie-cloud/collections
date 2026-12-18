@@ -135,3 +135,14 @@ func TestCapacityLimits(t *testing.T) {
 		t.Fatal("row count exceeds PostgreSQL integer range")
 	}
 }
+
+func TestMaxJoins(t *testing.T) {
+	for _, v := range []string{"", "0", "5", "12", "13", "-1", "bad"} {
+		env := validEnv()
+		env["MAX_JOINS"] = v
+		c, e := Load(nil, func(k string) string { return env[k] })
+		if (e != nil) != (v == "13" || v == "-1" || v == "bad") || v == "" && c.MaxJoins != 3 || v == "5" && c.MaxJoins != 5 || v == "0" && c.MaxJoins != 0 {
+			t.Fatal(v, c.MaxJoins, e)
+		}
+	}
+}
